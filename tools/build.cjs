@@ -30,10 +30,11 @@ async function main(){
       const bytes=Buffer.from(await response.arrayBuffer());
       if(crypto.createHash('sha256').update(bytes).digest('hex')!=='b68f98f8bb5b81d446953ff1c35bbbc8d98dbce0e0d787664dce84ec88749648')throw Error('Qt SHA256 mismatch.');
       fs.writeFileSync(file,bytes);
-      const quote=s=>"'"+s.replaceAll("'","''")+"'";
-      run('powershell.exe',['-NoProfile','-Command',`Expand-Archive -LiteralPath ${quote(file)} -DestinationPath ${quote(qt)} -Force`]);
+      fs.mkdirSync(qt,{recursive:true});
+      run(cmake,['-E','tar','xf',file],{cwd:qt});
     }
   }
+  if(!fs.existsSync(path.join(qt,'lib/cmake/Qt6/Qt6Config.cmake')))throw Error('Qt SDK extraction did not produce Qt6Config.cmake.');
   run(cmake,['-S',root,'-B',path.join(root,'build'),'-G',generator,'-A','x64',`-DCMAKE_PREFIX_PATH=${qt}`]);
   run(cmake,['--build',path.join(root,'build'),'--config','Release','--parallel','1','--','/nodeReuse:false']);
 }
