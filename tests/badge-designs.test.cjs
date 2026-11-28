@@ -3,10 +3,10 @@ const assert=require('node:assert/strict');
 const {Store}=require('../core/store.cjs');
 const {Badges}=require('../core/badges/service.cjs');
 const {DESIGNS,PALETTES,DEFAULT_STYLE,style}=require('../core/badges/config.cjs');
-function fixture(t){const store=new Store(':memory:');store.rememberAccount('123','owner');store.add('alice');store.add('bob');const service=new Badges({store,account:()=> '123',port:0});service.observe('00000000-0000-4000-8000-000000000001',service.build,'obs-browser');t.after(()=>{service.close();store.close();});return {store,service};}
+function fixture(t){const store=new Store(':memory:');store.rememberAccount('123','owner');store.add('alice');store.add('bob');const service=new Badges({store,account:()=> '123',port:0});t.after(()=>{service.close();store.close();});return {store,service};}
 
-test('six designs have independent complete validated palettes',()=>{
-  assert.deepEqual(DESIGNS.map(d=>d.id),['air','pass','sticker','terminal','ticket','frame','custom']);
+test('seven designs have independent complete validated palettes',()=>{
+  assert.deepEqual(DESIGNS.map(d=>d.id),['air','pass','sticker','terminal','ticket','frame','mint','custom']);
   const first=style(),second=style();
   first.palettes.air.background1='#123456';
   assert.equal(second.palettes.air.background1,PALETTES.air.background1);
@@ -47,6 +47,7 @@ test('personal themes retain descriptions and each palette independently from co
   const {service}=fixture(t);
   service.save({account:'123',login:'alice',person:{enabled:true,custom:true,description:'Keep my words',style:{design:'sticker',palettes:{sticker:{textColor:'#010203'}}}}});
   service.save({account:'123',enabled:true,style:{design:'pass',palettes:{pass:{accentColor:'#456789'}}}});
+  service.observe('00000000-0000-4000-8000-000000000001',service.build,'obs-browser');
   await service.test('alice');assert.equal(service.frame().event.style.design,'sticker');assert.equal(service.frame().event.description,'Keep my words');
   assert.equal(service.rule('alice').style.palettes.sticker.textColor,'#010203');assert.equal(service.rule('bob').style.design,'pass');
   const current=service.rule('alice');service.save({account:'123',login:'alice',person:{...current,style:{design:'air',palettes:{air:{textColor:'#a1b2c3'}}}}});

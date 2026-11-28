@@ -1,0 +1,179 @@
+const {normalizeLogin}=require('./store.cjs');
+const {revision,editShared}=require('./shared-profile.cjs');
+const {chatUser}=require('./engine.cjs');
+const {selection,titleKey,recentClipWindow,ClipCatalog}=require('./clip-selection.cjs');
+const {resolveClip}=require('./clip-media.cjs');
+const DEFAULTS=Object.freeze({command:'!srs',allowed:[],autoRaid:false,badgeX:60,badgeY:260,badgeSize:560,clipX:660,clipY:220,clipWidth:1120,clipRadius:24,clipBorderWidth:4,clipBorderColor:'#80d8c0'});
+
+// Validate the independent scene settings without rewriting badge themes.
+function settings(value={}) {
+	const result={...DEFAULTS,...value};
+	if(typeof result.command!=='string'||!/^![\p{L}\p{N}_-]{1,30}$/u.test(result.command))throw Error('Команда: ! и до 30 букв или цифр, без пробелов.');
+	result.command=result.command.toLowerCase();
+	if(!Array.isArray(result.allowed)||result.allowed.length>100)throw Error('До 100 разрешённых ников.');
+	result.allowed=[...new Set(result.allowed.map(normalizeLogin))];
+	if(typeof result.autoRaid!=='boolean')throw Error('Некорректный переключатель рейдов.');
+	if(typeof result.clipBorderColor!=='string'||!/^#[a-f0-9]{6}$/i.test(result.clipBorderColor))throw Error('Некорректный цвет рамки клипа.');
+	for(const [key,min,max] of [['badgeSize',56,1008],['clipWidth',534,1920],['clipRadius',0,160],['clipBorderWidth',0,24],['badgeX',0,1920],['badgeY',0,1080],['clipX',0,1920],['clipY',0,1080]]) {
+		if(!Number.isInteger(result[key])||result[key]<min||result[key]>max)throw Error('Значение вне диапазона: '+key);
+	}
+	result.badgeX=Math.min(result.badgeX,1920-result.badgeSize);
+	result.badgeY=Math.min(result.badgeY,1080-result.badgeSize);
+	result.clipX=Math.min(result.clipX,1920-result.clipWidth);
+	result.clipY=Math.min(result.clipY,Math.floor(1080-result.clipWidth*9/16));
+	return Object.fromEntries(Object.keys(DEFAULTS).map(key=>[key,result[key]]));
+}
+
+// API embed URLs are never trusted or passed to the native player.
+function clipList(rows,limit=10) {
+	if(!Array.isArray(rows))throw Error('Twitch не вернул список клипов.');
+	return rows.filter(row=>/^[a-zA-Z0-9_-]{1,200}$/.test(row.id||'')&&Number.isFinite(row.duration)&&row.duration>0&&row.duration<=600)
+		.sort((a,b)=>(Number(b.view_count)||0)-(Number(a.view_count)||0)).slice(0,limit)
+		.map(row=>({id:row.id,title:String(row.title||'').slice(0,200),duration:row.duration}));
+}
+
+class Showcase {
+	constructor({store,badges,account,call,now=Date.now,random=Math.random,resolveMedia=resolveClip}) {
+		Object.assign(this,{store,badges,account,call,now,random,resolveMedia});
+		this.epoch=0;this.pending=0;this.seen=new Map();this.lastCommand=0;this.status='';
+		this.catalog=new ClipCatalog({call,now});this.mediaJobs=new Map();
+	}
+	config(){return settings(this.store.meta('showcase:config:'+this.account().id,{}));}
+	view(){return {config:this.config(),revision:revision(this.store,'showcase:config:'+this.account().id),status:this.status};}
+	save(body){
+		if(body.account!==this.account().id)throw Error('Канал изменился. Откройте настройки заново.');
+		editShared(this.store,'showcase:config:'+body.account,body.baseRevision,()=>this.store.setMeta('showcase:config:'+body.account,settings({...this.config(),...body.config})));return this.view();
+	}
+	// Manual tests do not change command cooldowns or shoutout history.
+	async test(login,account=this.account().id){
+		if(!this.store.canAutomate())throw Error(this.store.runtime.status()+' Запустите тест в активной версии.');
+		login=normalizeLogin(login);
+		if(account!==this.account().id||!this.badges.member(login,account))throw Error('Выберите стримера из списка.');
+		this.badges.frame('clip');
+		if(this.pending+this.badges.clipQueue.filter(item=>item.test).length>=5||this.badges.clipQueue.length>=30)throw Error('Дождитесь завершения тестовых показов.');
+		const result=await this.show(login,{kind:'test',clips:true,test:true});
+		if(!result)throw Error('Тест отменён: канал или список стримеров изменился.');
+		return result;
+	}
+	reset(){this.epoch++;this.status='';this.catalog.clear();this.mediaJobs.clear();this.badges.cancelShowcase();}
+	// Persist only clips actually started by OBS, scoped to the signed-in channel.
+	recentClips(account=this.account().id){
+		const saved=this.store.meta('showcase:recent-clips:'+account,[]);
+		return Array.isArray(saved)?saved.filter(id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,200}$/.test(id)).slice(-5):[];
+	}
+	// Include queued reservations; with a small pool reuse the least recent candidate.
+	randomClip(candidates,account){
+		const scheduled=[this.badges.clipCurrent,...this.badges.clipQueue].filter(event=>event?.account===account&&event.clip&&!(event===this.badges.clipCurrent&&event.started));
+		const recent=[...this.recentClips(account),...scheduled.map(event=>event.clip.id)].slice(-5);
+		const oldest=candidates.reduce((score,item)=>Math.min(score,recent.lastIndexOf(item.id)),Infinity);
+		const pool=candidates.filter(item=>recent.lastIndexOf(item.id)===oldest);
+		return pool[Math.min(pool.length-1,Math.floor(this.random()*pool.length))];
+	}
+	// Resolve at playback time, not when a clip joins the queue; signed URLs are temporary.
+	media(event){
+		if(!this.mediaJobs.has(event.id)){
+			this.mediaJobs.clear();this.mediaJobs.set(event.id,this.resolveMedia(event.clip.id));
+		}
+		return this.mediaJobs.get(event.id);
+	}
+	// A real video playing event from the owning OBS client confirms playback.
+	async clipDispatched(event){
+		const epoch=this.epoch;
+		if(event.account!==this.account().id||this.badges.clipCurrent?.id!==event.id)return;
+		try{
+			this.store.setMeta('showcase:recent-clips:'+event.account,[...this.recentClips(event.account),event.clip.id].slice(-5));
+			const result=await this.call('showcase-clip-dispatched',{login:event.login,account:event.account});
+			if(result?.status!=='ok')throw Error(result?.detail||'Не удалось отправить сообщение о клипе.');
+		}catch(error){
+			if(epoch===this.epoch&&event.account===this.account().id)this.status=error.publicMessage||error.message;
+		}
+	}
+	async clipFailed(event){
+		if(event.account!==this.account().id)return;
+		this.status='Не удалось воспроизвести клип @'+event.login+'. Twitch не предоставил видео или загрузка прервалась.';
+		try{await this.call('showcase-clip-error',{login:event.login,account:event.account});}catch{}
+	}
+	async game(login,account){
+		const epoch=this.epoch,result=await this.call('showcase-profile',{login,account});
+		return epoch===this.epoch&&account===this.account().id&&result?.status==='ok'?String(result.profile?.game||'').slice(0,140):'';
+	}
+	valid(data){
+		const user=chatUser(data),account=this.account().id;
+		return !!account&&!user.synthetic&&!user.shared&&(!user.source||user.source===account)&&(!user.channel||user.channel===account);
+	}
+	message(data){
+		if(!this.valid(data))return;
+		const user=chatUser(data),account=this.account(),config=this.config();
+		if(user.id!==account.id&&!config.allowed.includes(String(user.login).toLowerCase()))return;
+		// Chat extensions may append U+034F to repeated messages; only trim that suffix.
+		const text=String(data.text??data.message?.message??data.message?.text??data.message??'').replace(/[\s\u034f]+$/u,'').trim();
+		const parts=/^(\S+)\s+(\S+)(?:\s+([\s\S]+))?$/u.exec(text);
+		if(!parts||parts[1].toLowerCase()!==config.command)return;
+		const stop=parts[2].toLowerCase()==='-stop'&&!parts[3];
+		let login,choice;
+		if(!stop){try{login=normalizeLogin(parts[2]);choice=selection(parts[3]);}catch(error){this.status=error.message;return;}}
+		if(!stop&&this.now()-this.lastCommand<5000)return;
+		const id=data.id||data.message?.msgId||data.messageId;
+		if(id&&this.seen.has(id))return;
+		if(id){this.seen.set(id,this.now());if(this.seen.size>200)this.seen.delete(this.seen.keys().next().value);}
+		if(stop){this.status=this.badges.stopClip()?'Клип остановлен.':'Сейчас нет запущенного клипа.';return;}
+		this.lastCommand=this.now();void this.show(login,{kind:'command',clips:true,choice});
+	}
+	raid(data){
+		if(!this.valid(data))return;
+		const account=this.account();let login;
+		try{login=normalizeLogin(data.raider?.login);}catch{return;}
+		if(String(data.raider?.id)===account.id||login===account.login)return;
+		const stamp=data.createdAt?Date.parse(data.createdAt):this.now();
+		if(!Number.isFinite(stamp)||Math.abs(this.now()-stamp)>60000)return;
+		const key='showcase:raid:'+account.id+':'+login;
+		if(this.now()-this.store.meta(key,0)<120000)return;
+		this.store.setMeta(key,this.now());
+		const count=Number(data.viewers??data.raider?.viewers??0);
+		void this.show(login,{kind:'raid',clips:this.config().autoRaid,viewers:Number.isSafeInteger(count)&&count>0?count:0});
+	}
+	async show(login,{kind,clips,viewers=0,test=false,choice={mode:'default'}}) {
+		if(!this.store.canAutomate())return;
+		if(this.pending>=5||(!test&&(!this.badges.config().enabled||!this.badges.rule(login).enabled)))return;
+		const clipOnly=test||kind==='command';
+		const epoch=this.epoch,account=this.account().id;
+		const current=()=>epoch===this.epoch&&account===this.account().id&&(!test||this.badges.member(login,account));
+		this.pending++;this.status='';
+		try {
+			const result=await this.call('showcase-profile',{login,account});
+			if(!current())return;
+			if(result?.status!=='ok'||!result.profile)throw Error(result?.detail||'Канал Twitch не найден.');
+			let clip=null;
+			if(clips) {
+				try {
+					if(choice.mode!=='default')this.status='Получаем список клипов @'+login+'…';
+					let candidates;
+					if(choice.mode!=='default'){
+						const rows=await this.catalog.load(login,account,choice.mode==='title'?{mode:'all'}:choice,current);if(!current())return;
+						const matched=choice.mode==='title'?rows.filter(row=>titleKey(row.title)===titleKey(choice.title)):rows;
+						candidates=clipList(choice.mode==='top'?(rows[choice.rank-1]?[rows[choice.rank-1]]:[]):matched,Infinity);
+					}else{
+					let response=await this.call('showcase-clips',{login,account,recent:true,...recentClipWindow(this.now())});
+					if(!current())return;
+					if(response?.status!=='ok')throw Error(response?.detail||'Не удалось получить клипы Twitch.');
+					candidates=clipList(response.clips);
+					if(!candidates.length){response=await this.call('showcase-clips',{login,account,recent:false});if(!current())return;if(response?.status!=='ok')throw Error(response?.detail||'Не удалось получить клипы Twitch.');candidates=clipList(response.clips);}
+					}
+					this.status='';
+					if(candidates.length){
+						clip=choice.mode==='top'||choice.mode==='title'?candidates[0]:this.randomClip(candidates,account);
+					}else if(!test){
+						const notice=await this.call('showcase-no-clips',{login,account,...(choice.mode==='top'?{rank:choice.rank,days:choice.days}:choice.mode==='title'?{title:choice.title}:{})});
+						if(notice?.status!=='ok')this.status=notice?.detail||'Нет клипов. Для ответа в чат повторите вход через Twitch.';
+					}
+				}catch(error){if(test)throw error;if(current()){this.status=error.publicMessage||error.message;try{await this.call('showcase-clip-error',{login,account});}catch{}}}
+			}
+			if(!current())return;
+			if(clipOnly&&!clip)return {ok:true,notice:this.status||'У стримера нет клипов для показа.'};
+			await this.badges.showcase(login,{account,kind,viewers,test,clipOnly,profile:result.profile,game:String(result.profile.game||'').slice(0,140),clip});
+			return {ok:true,notice:clipOnly?'Тест клипа отправлен в OBS.':'Показ отправлен в OBS.'};
+		}catch(error){if(current())this.status=error.publicMessage||error.message;if(test)throw error;}
+		finally{this.pending--;}
+	}
+}
+module.exports={Showcase,settings,DEFAULTS,clipList};

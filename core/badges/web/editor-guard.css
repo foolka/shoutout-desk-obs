@@ -1,0 +1,118 @@
+.b-editor-actions {
+	position: fixed;
+	z-index: 20;
+	bottom: 0;
+	left: 0;
+	right: 0;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 24px;
+	background: #f5faf8;
+	color: #23493c;
+	border-top: 1px solid #97b5aa;
+	box-shadow: 0 -4px 18px #183d2314;
+	@media screen and (max-width: 600px) {
+		gap: 8px;
+		padding: 10px 12px;
+	}
+}
+.b-editor-actions__status {
+	flex: 1;
+	min-width: 0;
+	font: 500 14px / 20px 'Segoe UI', sans-serif;
+	overflow-wrap: anywhere;
+	@media screen and (max-width: 600px) {
+		font-size: 12px;
+		line-height: 16px;
+	}
+}
+.b-editor-actions__button {
+	flex: none;
+	min-height: 40px;
+	border-radius: 6px;
+}
+.b-editor-actions__close {
+	width: 40px;
+	height: 40px;
+	padding: 8px;
+}
+.b-editor-page {
+	padding-bottom: 86px;
+}
+.b-editor-notice {
+	bottom: 100px !important;
+	z-index: 25 !important;
+}
+.b-editor-dialog {
+	box-sizing: border-box;
+	width: min(560px, calc(100% - 32px));
+	max-height: calc(100% - 32px);
+	margin: auto;
+	padding: 24px;
+	border: 1px solid #8ba99e;
+	border-radius: 8px;
+	background: #f7fbf9;
+	color: #173f31;
+	box-shadow: 0 16px 60px #0005;
+	overflow: auto;
+	@media screen and (max-width: 600px) {
+		padding: 18px;
+	}
+}
+.b-editor-dialog::backdrop {
+	background: #101d18a6;
+}
+.b-editor-dialog__title {
+	margin: 0 0 12px;
+	font: 650 22px / 28px 'Segoe UI', sans-serif;
+}
+.b-editor-dialog__summary {
+	font: 400 15px / 23px 'Segoe UI', sans-serif;
+	overflow-wrap: anywhere;
+}
+.b-editor-dialog__error {
+	margin-top: 12px;
+	color: #a32232;
+	font: 600 14px / 20px 'Segoe UI', sans-serif;
+}
+.b-editor-dialog__actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 24px;
+	flex-wrap: wrap;
+}
+.b-editor-dialog__button {
+	min-height: 40px;
+	border-radius: 6px;
+	white-space: normal;
+	@media screen and (max-width: 600px) {
+		width: 100%;
+	}
+}
+.b-editor-dialog__button:hover,
+.b-editor-actions__button:hover {
+	background-color: #d5eee3;
+	color: #173f31;
+}
+.b-editor-dialog__button:active,
+.b-editor-actions__button:active {
+	background-color: #b6ddcc;
+	color: #173f31;
+	outline: 2px solid #28684f;
+}
+.b-editor-dialog__button:focus-visible,
+.b-editor-actions__button:focus-visible {
+	outline: 3px solid #24765b;
+	outline-offset: 2px;
+}
+.b-editor-invalid {
+	outline: 3px solid #bb3345 !important;
+	outline-offset: 3px;
+	background-color: #fff2f3 !important;
+}
+.b-editor-finished {
+	margin: 32px;
+	font: 500 18px / 28px 'Segoe UI', sans-serif;
+}

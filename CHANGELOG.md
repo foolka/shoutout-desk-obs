@@ -1,5 +1,79 @@
 # Changelog
 
+## 0.8.0 - 2026-11-28 (local)
+
+- Add an explicitly migrated shared local profile for desktop and OBS: one authoritative database supplies people, history and badge/clip styles. Preserve both originals, OAuth and separate OBS source URLs. Never merge obsolete secondary history over the selected source.
+- Serialize automatic processing across the two products and protect shared queues from a standby instance. Preserve cooldowns when ownership changes.
+- Add save/discard/continue confirmation, persistent save actions and focused validation in the browser editor. Stale editors cannot overwrite newer settings. Browser tab closing retains native unsaved-change protection.
+
+## 0.7.9 - 2026-11-28 (local)
+
+- Extend default clip selection to 60 days for commands, tests and automatic raid clips; preserve exact modifier periods, all-time fallback and repeat protection.
+- Send explicit dates to both connections, including existing Streamer.bot bridges. Update bridge fallback, command reference and regression tests.
+- Ranking remains based on views. Helix does not provide clip likes; the website reaction query rejects anonymous access. No unsupported ranking or extra authentication is introduced.
+
+## 0.7.8 - 2026-11-28 (local)
+
+- Double clip title text size and reserve space for its two-line white bubble in the OBS source and editor preview. Keep the title centered on the bottom video edge without clipping, including compact sources.
+
+## 0.7.7 - 2026-11-28 (local)
+
+- Add authorized `!srs -stop` without a nickname; stop only the active clip immediately while preserving badges and queued clips.
+- Avoid the last five clips for random selection, reserve queued choices and persist started history per broadcaster. Small pools reuse the least recent clip; exact rank/title requests remain exact.
+- Add full-title selection with `!srs @nickname [Full clip title]`, case/space tolerance, complete-catalog lookup and a specific no-match reply.
+- Add a compact white title bubble straddling the bottom-left video edge and extend the command reference, preview and regression tests. Keep source URLs, profile and saved styles.
+
+## 0.7.6 - 2026-11-28 (local)
+
+- Replace the Twitch iframe with native video, autoplay with sound, no player controls, landscape media validation and the existing frame/neon name. Public playback metadata is requested anonymously; unavailable media fails without credential forwarding or access-control bypass.
+- Confirm playback in chat only after the owning OBS source reports video playing. Release failed/finished playback, preserve both source URLs, queues, version recovery and one audio owner.
+- Add `-all`, `-topN` and `-topN-days` command modifiers. Rank by total views; paginate large catalogs by date instead of silently stopping at Twitch's result cap. Preserve default random top-ten behavior, mentions, permissions and invisible-suffix handling.
+- Preserve saved styles and profiles. Streamer.bot users must re-run bridge setup. Add public resolver, pagination, playback lifecycle, reconnect and live-video checks.
+
+## 0.7.5 - 2026-11-27 (local)
+
+- Accept clip commands with the invisible U+034F suffix appended to repeated chat messages. A captured command with two spaces and this marker previously became three arguments and was silently ignored.
+- Trim only the trailing marker and whitespace; keep visible extra arguments, login validation, permissions, message-ID deduplication and the five-second cooldown unchanged.
+- Add captured-message regression tests for mentions, bare logins, custom commands and Streamer.bot payloads. Verify first-command clip delivery and one notice after an actual source-page reload with the invisible suffix.
+- Preserve profiles, source URLs, both-source recovery and the 80 px streamer name.
+
+## 0.7.4 - 2026-11-27 (local)
+
+- Start queued clips only when a current source polls. A remembered browser page that was closed or reloaded can no longer take the first clip from its replacement.
+- Keep FIFO order, one playback owner and one chat notice per clip; browser previews do not take clips from a connected OBS source.
+- Double the base neon streamer-name size from 40 to 80 px, with room above the player and automatic fitting for long names. Keep the source at 1280 x 720.
+- Preserve profiles, source URLs and both-source recovery. Add a real browser reload regression test using one command and no live Twitch requests.
+
+## 0.7.3 - 2026-11-27 (local)
+
+- Post one chat notice when a clip is dispatched to its owning, current OBS source. Waiting clips, previews, stale sources and repeated polls do not announce playback; failed messages are not retried.
+- Add a large neon streamer name above the video, outside the official Twitch iframe so autoplay remains unobstructed. Preserve the 1280 x 720 source and 16:9 video.
+- Keep the official Twitch clip player and its standard auto-hiding controls. The delivery notice does not claim confirmed playback, which the clip iframe API does not expose.
+- Preserve both source URLs, recovery, profiles, themes and people. Streamer.bot users should re-run bridge setup for the new chat notice.
+
+## 0.7.2 - 2026-11-25 (local)
+
+- Split the existing badge URL (560 x 560) and a new clip URL (1280 x 720) into independent OBS sources and queues. Position and scale sources in OBS; remove the shared scene position/size controls without deleting saved themes or legacy layout data.
+- Protect both sources with independent heartbeats, version reloads and bounded recovery. The plugin can refresh only its matching active browser inputs through the native OBS API after a 20-second grace period, at most once a minute and three times per five minutes per source.
+- Show only the clip for manual clip tests and the configured clip command. Missing clips no longer substitute a badge; command notices stay in chat, test notices stay in the app. Raid badges and separate badge tests are unchanged.
+- Draw the configurable clip frame outside the player instead of over it. The previous overlay layer triggered Twitch's style-visibility check and prevented autoplay despite autoplay=true and muted=false.
+- Add a browser visibility regression check and an opt-in, unauthenticated live Twitch playback check that verifies advancing video, unmuted audio and decoded audio packets without interaction.
+
+## 0.7.1 - 2026-11-25 (local)
+
+- Keep sticker raid details on the lower colored body, clear of the angled nickname. Preserve existing palettes and custom HTML/CSS.
+- Add whole-badge scaling from 10 to 180 percent and adjustable clip corner radius, border width and color; the default frame is mint. Existing source URLs, positions and badge sizes are retained.
+- Add a clip-test button per streamer in the dock and badge editor. Tests use the same clip selection as the chat command without posting chat messages or changing shoutout history/cooldowns.
+
+## 0.7.0 - 2026-11-25 (local)
+
+- The existing browser-source URL now provides a Full HD 1920 x 1080 canvas. Configure badge size/position and clip width/position independently in the badge editor.
+- Add the vertical light-mint portrait with animated avatar ring, raid category/viewer count in built-in designs, and opt-in `{{game}}` / `{{viewers}}` template variables. Preserve custom themes and descriptions.
+- Add broadcaster/allowlist-only `!srs login`, with configurable command and optional automatic clips on raid (off initially). Pick from the top ten clips in 30 days, falling back to all-time top ten.
+- Use the standard landscape Twitch clip embed. The API does not report the original broadcast aspect ratio or interactive clip playback state; original portrait broadcasts cannot be filtered reliably and the clip closes after its duration plus a short load allowance.
+- Add optional chat-write authorization for no-clips replies without invalidating old shoutout tokens. Show reauthorization in the dock when that additional permission is missing. Streamer.bot users can re-run setup to update the bridge.
+- Preserve existing profiles, source tokens and imported settings. This build is local only.
+
 ## 0.6.2 - 2026-11-11
 
 - The dock pauses startup for an ambiguous or missing profile. Review paths and record counts in the dock without interrupting OBS. Current and portable OBS profiles remain separate from the desktop app.

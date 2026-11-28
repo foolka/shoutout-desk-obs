@@ -77,7 +77,43 @@ body.overlay{background:transparent;overflow:hidden;width:100vw;height:100vh}
 .shoutout-badge[data-design=sticker] .badge-header,.shoutout-badge[data-design=sticker] .badge-footer{display:none}
 .shoutout-badge[data-design=sticker] .badge-avatar{width:calc(var(--avatar) + 30px);height:calc(var(--avatar) + 30px);margin-bottom:calc(var(--gap) / -2);border-width:6px;box-shadow:3px 5px 0 var(--shadow);transform:translateY(var(--sticker-header-offset)) rotate(5deg);z-index:1}
 .shoutout-badge[data-design=sticker] .badge-name{padding:12px var(--px);position:relative;z-index:2;background:var(--accent);border:var(--border) solid var(--border-color);border-radius:var(--radius);transform:translateY(var(--sticker-header-offset)) rotate(-3deg);box-shadow:3px 5px 0 var(--shadow)}
-.shoutout-badge[data-design=sticker] .badge-description{order:1;margin:0 10px;padding:max(calc(var(--gap) + 6px),36px) var(--px) var(--py);border:var(--border) solid var(--border-color);border-top:0;background:linear-gradient(var(--angle),var(--bg1),var(--bg2));box-shadow:3px 5px 0 var(--shadow)}
+.badge-details {
+	display: contents;
+}
+
+.shoutout-badge[data-design=sticker] .badge-details {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 12px;
+	margin: 0 10px;
+	padding: max(calc(var(--gap) + 6px), 36px) var(--px) var(--py);
+	border: var(--border) var(--border-style) var(--border-color);
+	border-top: 0;
+	border-radius: 0 0 var(--radius) var(--radius);
+	background: linear-gradient(var(--angle), var(--bg1), var(--bg2));
+	box-shadow: calc(var(--shadow-offset) * .375) calc(var(--shadow-offset) * .625) var(--shadow-blur) var(--shadow);
+}
+
+.shoutout-badge[data-design=sticker] .badge-description {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+}
+
+.shoutout-badge[data-design=sticker] .badge-game {
+	margin-top: 0;
+	font-weight: 600;
+}
+
+.shoutout-badge[data-design=sticker] .badge-viewers {
+	margin-top: 0;
+	background: var(--accent);
+	color: var(--color);
+}
 .shoutout-badge[data-design=sticker] .badge-handle{display:none}
 .badge-stamp-slot{position:absolute;pointer-events:none;z-index:3}
 .badge-stamp-slot[data-position^=top]{top:8px}
@@ -99,8 +135,7 @@ body.overlay{background:transparent;overflow:hidden;width:100vw;height:100vh}
 }
 
 .shoutout-badge[data-design=sticker] .badge-avatar,
-.shoutout-badge[data-design=sticker] .badge-name,
-.shoutout-badge[data-design=sticker] .badge-description {
+.shoutout-badge[data-design=sticker] .badge-name {
 	box-shadow: calc(var(--shadow-offset) * .375) calc(var(--shadow-offset) * .625) var(--shadow-blur) var(--shadow);
 }
 
@@ -223,4 +258,76 @@ body.overlay{background:transparent;overflow:hidden;width:100vw;height:100vh}
 	color: var(--accent-text);
 	padding: 5px 12px;
 	border-radius: 2px;
+}
+
+.badge-game {
+	margin-top: 12px;
+	font-size: 17px;
+	line-height: 1.35;
+	color: var(--description-color);
+	overflow-wrap: anywhere;
+}
+
+.badge-viewers {
+	align-self: center;
+	margin-top: 10px;
+	padding: 5px 12px;
+	border-radius: 6px;
+	background: var(--accent);
+	color: var(--accent-text);
+	font-size: 15px;
+	font-weight: 650;
+	line-height: 1.3;
+	overflow-wrap: anywhere;
+}
+
+.shoutout-badge[data-design=mint] {
+	background: linear-gradient(155deg, var(--bg1) 20%, var(--bg2));
+	box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow) 26%, transparent);
+}
+
+.shoutout-badge[data-design=mint] .badge-avatar {
+	overflow: visible;
+	margin: 10px 0;
+	border-radius: 50%;
+}
+
+.shoutout-badge[data-design=mint] .badge-avatar-image {
+	border-radius: 50%;
+}
+
+.shoutout-badge[data-design=mint] .badge-avatar::before {
+	content: "";
+	position: absolute;
+	inset: -12px;
+	border-radius: 50%;
+	padding: 3px;
+	background: conic-gradient(from 0deg, transparent 0deg, var(--accent) 90deg, white 140deg, transparent 180deg, var(--accent) 270deg, white 320deg, transparent 360deg);
+	mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+	mask-composite: exclude;
+	animation: badge-orbit 6s linear infinite;
+	pointer-events: none;
+}
+
+.shoutout-badge[data-design=mint] .badge-avatar::after {
+	content: "";
+	position: absolute;
+	inset: -17px;
+	border: 1px dashed var(--border-color);
+	border-radius: 50%;
+	pointer-events: none;
+}
+
+.shoutout-badge[data-design=mint] .badge-description {
+	background: transparent;
+}
+
+@keyframes badge-orbit {
+	to { transform: rotate(360deg); }
+}
+
+@media screen and (prefers-reduced-motion: reduce) {
+	.shoutout-badge[data-design=mint] .badge-avatar::before {
+		animation: none;
+	}
 }

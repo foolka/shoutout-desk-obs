@@ -221,7 +221,7 @@ void ShoutoutDock::build(){
         command("import",{{"path",file}},[this](QJsonValue result){QMessageBox::information(this,t("import"),t("imported").arg(result.toObject().value("people").toInt()));});
     });
     connect(exportButton,&QPushButton::clicked,this,[this]{auto file=QFileDialog::getSaveFileName(this,t("export"),"shoutout-desk-"+QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss")+".json","JSON (*.json)");if(!file.isEmpty())command("export",{{"path",file}},[this](QJsonValue){QMessageBox::information(this,t("export"),t("exported"));});});
-    auto folder=button(t("openData"),"folder-open");s->addWidget(folder);connect(folder,&QPushButton::clicked,this,[this]{QDesktopServices::openUrl(QUrl::fromLocalFile(profileRoot));});
+    auto folder=button(t("openData"),"folder-open");s->addWidget(folder);connect(folder,&QPushButton::clicked,this,[this]{QDesktopServices::openUrl(QUrl::fromLocalFile(state.value("dataPath").toString(profileRoot)));});
     s->addWidget(label(t("localData"),"muted"));s->addSpacing(8);
     s->addWidget(label(t("language"),"section"));languages=new QComboBox;languages->setObjectName("language");
     languages->addItem("Українська","uk-UA");languages->addItem("Русский","ru-RU");languages->addItem("English","en-US");languages->setCurrentIndex(languages->findData(language));s->addWidget(languages);
@@ -388,6 +388,8 @@ void ShoutoutDock::readWorker(){
                 clearLayout(layout());delete layout();build();tabs->setCurrentIndex(index);peopleSignature.clear();historySignature.clear();
             }
             render();
+        }else if(message.value("event")=="sources"){
+            if(!stopped&&recoverSources)recoverSources(message.value("data").toArray());
         }else if(message.value("event")=="fatal"){
             const auto code=message.value("code").toString();
             workerProblem=t(code=="FILES_MISSING"?"workerInstall":code=="PROFILE_ACCESS"?"workerAccess":code=="PROFILE_LOCKED"?"workerLocked":code=="PROFILE_DATABASE"||code=="PROFILE_INVALID"?"workerDatabase":"workerFailed");
@@ -517,7 +519,8 @@ void ShoutoutDock::render(){
     authLabel->setText(needsLogin?t("reauthRequired"):authStatus=="restoring"?t("restoring"):authStatus=="retrying"?t("retryingAuth"):auth.value("message").toString().isEmpty()?(logged?"@"+auth.value("user").toObject().value("login").toString():t("notConnected")):auth.value("message").toString());
     versionLabel->setText("Shoutout Desk OBS "+state.value("version").toString());
     const auto pending=auth.value("pending").toObject();codeLabel->setText(pending.value("code").toString());codeLabel->setVisible(!pending.isEmpty());openAuthButton->setVisible(!pending.isEmpty());
-    loginButton->setVisible(!logged&&pending.isEmpty());loginButton->setText(t(needsLogin?"signInAgain":"login"));logoutButton->setVisible(saved);clientEdit->setVisible(!logged&&!state.value("clientConfigured").toBool());
+    const bool needsClipScope=logged&&!auth.value("chatReplies").toBool();
+    loginButton->setVisible((!logged||needsClipScope)&&pending.isEmpty());loginButton->setText(t(needsLogin||needsClipScope?"signInAgain":"login"));logoutButton->setVisible(saved);clientEdit->setVisible(!logged&&!state.value("clientConfigured").toBool());
     if(workerReady&&!state.value("notice").toString().isEmpty())showError(state.value("notice").toString());
     summary->setText(t("summary").arg(state.value("people").toArray().size()).arg(state.value("queue").toInt()).arg(prefs.value("cooldownHours").toInt(24)));
     painting=false;renderPeople();renderHistory();renderQueue();checkAuthNotice();
@@ -557,6 +560,8 @@ void ShoutoutDock::renderPeople(){
         connect(badge,&QToolButton::clicked,this,[this,row]{command("badges",{{"login",row.value("login")}},[this](QJsonValue result){openUrl(result.toObject().value("editorUrl").toString());});});
         auto test=tool("play",t("badgeTest"));test->setFixedSize(26,28);line->addWidget(test);
         connect(test,&QToolButton::clicked,this,[this,row]{command("badgeTest",{{"login",row.value("login")}});});
+        auto clipTest=tool("clapperboard",t("clipTest"));clipTest->setFixedSize(26,28);line->addWidget(clipTest);
+        connect(clipTest,&QToolButton::clicked,this,[this,row]{command("clipTest",{{"login",row.value("login")}},[this](QJsonValue result){const auto text=result.toObject().value("notice").toString();if(!text.isEmpty()){notice->setText(text);notice->show();}});});
         auto remove=tool("x",t("remove"));remove->setFixedSize(26,28);line->addWidget(remove);
         connect(remove,&QToolButton::clicked,this,[this,row]{command("remove",{{"login",row.value("login")}});});peopleLayout->addWidget(chip);
     }

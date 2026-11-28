@@ -1,5 +1,6 @@
 const { DatabaseSync } = require('node:sqlite');
 const { randomUUID } = require('node:crypto');
+const {preferenceKey,SharedRuntime}=require('./shared-profile.cjs');
 
 function normalizeLogin(input) {
   let name = String(input || '').trim();
@@ -14,8 +15,9 @@ function normalizeLogin(input) {
 }
 
 class Store {
-  constructor(file, now = Date.now, {resumeQueue=false} = {}) {
+  constructor(file, now = Date.now, {resumeQueue=false,scope=''} = {}) {
     this.now = now;
+	this.scope=scope;
     this.db = new DatabaseSync(file);
     if(this.db.prepare('PRAGMA user_version').get().user_version>3){this.db.close();throw Error('База создана более новой версией плагина. Обновите плагин или восстановите соответствующую резервную копию.');}
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
@@ -38,20 +40,21 @@ class Store {
         this.db.exec("ALTER TABLE attempts ADD COLUMN trigger TEXT NOT NULL DEFAULT 'chat'; ALTER TABLE attempts ADD COLUMN not_before INTEGER NOT NULL DEFAULT 0; PRAGMA user_version=3; COMMIT");
       }catch(error){this.db.exec('ROLLBACK');throw error;}
     }
-    if(!resumeQueue)this.db.prepare("UPDATE attempts SET status='cancelled', detail='Перезапуск: ожидаем новое событие' WHERE status='queued'").run();
+    if(!resumeQueue&&!scope)this.db.prepare("UPDATE attempts SET status='cancelled', detail='Перезапуск: ожидаем новое событие' WHERE status='queued'").run();
+	if(scope)this.runtime=new SharedRuntime(this,scope);
   }
   checkpoint() { return this.db.prepare('PRAGMA wal_checkpoint(PASSIVE)').get(); }
-  close() { this.checkpoint();this.db.close(); }
+  close() { this.runtime?.release();this.checkpoint();this.db.close(); }
   lastAccount() {
-    const row=this.db.prepare("SELECT value FROM preferences WHERE key='lastAccount'").get();
-    return row ? JSON.parse(row.value) : {id:'',channel:''};
+    return this.meta('lastAccount',{id:'',channel:''});
   }
   rememberAccount(id,channel='') {
     this.claimDraft(String(id));
-    this.db.prepare('INSERT OR REPLACE INTO preferences VALUES (?,?)').run('lastAccount',JSON.stringify({id:String(id),channel:String(channel)}));
+    this.setMeta('lastAccount',{id:String(id),channel:String(channel)});
   }
-  meta(key,fallback=null){const row=this.db.prepare('SELECT value FROM preferences WHERE key=?').get(key);return row?JSON.parse(row.value):fallback;}
-  setMeta(key,value){this.db.prepare('INSERT OR REPLACE INTO preferences VALUES (?,?)').run(key,JSON.stringify(value));}
+  meta(key,fallback=null){const row=this.db.prepare('SELECT value FROM preferences WHERE key=?').get(preferenceKey(this.scope,key));return row?JSON.parse(row.value):fallback;}
+  setMeta(key,value){this.db.prepare('INSERT OR REPLACE INTO preferences VALUES (?,?)').run(preferenceKey(this.scope,key),JSON.stringify(value));}
+  canAutomate(){return !this.runtime||this.runtime.owns();}
   claimDraft(account){
     if(!account||!this.db.prepare("SELECT 1 FROM channel_people WHERE account='' LIMIT 1").get())return;
     this.db.exec('BEGIN IMMEDIATE');
@@ -62,9 +65,7 @@ class Store {
   }
   prefs() {
     const out = { cooldownHours: 24, enabled: true, resetAfterLongClose: false, provider:'direct' };
-    for (const row of this.db.prepare('SELECT * FROM preferences').all()) {
-      if (Object.hasOwn(out, row.key)) out[row.key] = JSON.parse(row.value);
-    }
+    for(const key of Object.keys(out))out[key]=this.meta(key,out[key]);
     out.raidShoutouts=this.meta('raidShoutouts',false);
     out.autoUpdates=this.meta('autoUpdates',true);
     return out;
@@ -82,9 +83,9 @@ class Store {
       } else throw Error('Неизвестная настройка.');
     }
     this.db.exec('BEGIN IMMEDIATE');
-    try{for(const [key,value] of Object.entries(patch))this.db.prepare('INSERT OR REPLACE INTO preferences VALUES (?,?)').run(key,JSON.stringify(value));this.db.exec('COMMIT');}
+    try{for(const [key,value] of Object.entries(patch))this.setMeta(key,value);this.db.exec('COMMIT');}
     catch(error){this.db.exec('ROLLBACK');throw error;}
-    if(patch.raidShoutouts===false)this.db.prepare("UPDATE attempts SET status='cancelled',detail='Автоотметки рейдов выключены' WHERE status='queued' AND trigger='raid'").run();
+    if(patch.raidShoutouts===false&&this.canAutomate())this.db.prepare("UPDATE attempts SET status='cancelled',detail='Автоотметки рейдов выключены' WHERE status='queued' AND trigger='raid'").run();
     return this.prefs();
   }
   add(input,account=this.lastAccount().id) {
@@ -129,6 +130,7 @@ class Store {
     return true;
   }
   canSend(id){
+	if(!this.canAutomate())return false;
     const row=this.db.prepare("SELECT * FROM attempts WHERE id=? AND status='sending'").get(id);
     if(!row||!this.prefs().enabled)return false;
     if(row.trigger==='raid'?!this.prefs().raidShoutouts:!this.db.prepare('SELECT 1 FROM channel_people WHERE account=? AND login=? AND active=1').get(row.account,row.login))return false;
@@ -170,6 +172,7 @@ class Store {
     }));
   }
   enqueue(account,input,trigger='chat') {
+	if(!this.canAutomate())return null;
     const login = normalizeLogin(input);
     if(!['chat','raid'].includes(trigger))throw Error('Unknown event');
     this.claimDraft(account);
@@ -207,6 +210,7 @@ class Store {
     return {count:rows.length,login:first?.login||'',sending:false,nextAt:first?time(first):0};
   }
   take(account,settleMs=0) {
+	if(!this.canAutomate())return null;
     if (this.globalNext(account)>this.now()) return null;
     this.db.prepare("UPDATE attempts SET status='cancelled',detail='Событие устарело' WHERE status='queued' AND ((trigger='raid' AND created_at<?) OR (trigger!='raid' AND created_at<?))").run(this.now()-2*3600000,this.now()-30*60000);
     const raid=this.db.prepare("SELECT * FROM attempts WHERE account=? AND status='queued' AND trigger='raid' ORDER BY created_at,rowid LIMIT 1").get(account);
@@ -235,6 +239,7 @@ class Store {
     this.db.prepare("UPDATE attempts SET status=?,retry_at=?,detail=? WHERE id=?").run(row.tries<(row.trigger==='raid'?60:3)?'queued':'failed',this.now()+delay,detail,id);
   }
   cancelQueue(detail='Ожидаем новое сообщение') {
+	if(!this.canAutomate())return;
     this.db.prepare("UPDATE attempts SET status='cancelled',detail=? WHERE status='queued'").run(detail);
   }
   unresolved(account) { return this.db.prepare("SELECT * FROM attempts WHERE account=? AND status='sending'").all(account); }

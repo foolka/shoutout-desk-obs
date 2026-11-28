@@ -66,7 +66,7 @@ test('localhost API separates read-only overlay from authenticated settings, rej
  assert.equal((await fetch(base+'/api/config')).status,401);assert.equal((await fetch(base+'/api/config',{headers:{Authorization:'Bearer '+f.service.overlayToken}})).status,401);
  assert.equal((await fetch(base+'/api/config',{headers:{...auth,Origin:'https://evil.example'}})).status,403);
  const foreignHost=await new Promise((resolve,reject)=>{require('node:http').get(base+'/api/config',{headers:{...auth,Host:'evil.example'}},response=>{response.resume();resolve(response.statusCode);}).on('error',reject);});assert.equal(foreignHost,403);
- const config=await (await fetch(base+'/api/config',{headers:auth})).json();assert.equal(config.width,560);assert.equal(config.height,560);assert.ok(!JSON.stringify(config).includes(f.service.adminToken));
+ const config=await (await fetch(base+'/api/config',{headers:auth})).json();assert.equal(config.width,560);assert.equal(config.height,560);assert.equal(config.clips.width,1280);assert.equal(config.clips.height,720);assert.ok(!JSON.stringify(config).includes(f.service.adminToken));
  assert.equal((await fetch(config.url)).status,200);assert.equal((await fetch(base+'/api/view/'+f.service.overlayToken)).status,200);
  assert.equal((await fetch(base+'/api/test',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({account:'wrong',login:'alice'})})).status,400);
  const result=await fetch(base+'/api/test',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({account:'123',login:'alice'})});assert.equal(result.status,200);assert.equal(f.service.frame().event.login,'alice');

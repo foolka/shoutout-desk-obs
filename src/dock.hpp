@@ -1,6 +1,7 @@
 #pragma once
 #include <QWidget>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QHash>
 #include <QProcess>
 #include <QLayout>
@@ -48,6 +49,7 @@ public:
     ShoutoutDock(QString dataRoot, QString profileRoot, bool preview = false, QWidget *parent = nullptr);
     ~ShoutoutDock() override;
     void stop();
+    std::function<void(const QJsonArray&)> recoverSources;
 protected:
     void resizeEvent(QResizeEvent *event) override;
 private:

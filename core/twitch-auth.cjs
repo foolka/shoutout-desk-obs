@@ -1,5 +1,6 @@
 const {EventEmitter}=require('node:events');
 const SCOPES=['user:read:chat','moderator:manage:shoutouts'];
+const LOGIN_SCOPES=[...SCOPES,'user:write:chat'];
 let sdkPromise;
 function loadSdk(){return sdkPromise ||= Promise.all([import('@twurple/auth'),import('@twurple/api'),import('@twurple/eventsub-ws')]).then(parts=>Object.assign({},...parts));}
 function clientId(value){const id=String(value||'').trim();if(!/^[a-z0-9]{20,64}$/i.test(id))throw Error('Вставьте Client ID приложения Twitch. Не Client Secret.');return id;}
@@ -31,7 +32,7 @@ class TwitchAuth extends EventEmitter {
       }catch{try{savePending(null);}catch{}this.message='Незавершённый вход истёк. Войдите через Twitch.';}
     }
   }
-  view(){return {user:this.saved?.user||null,reauthRequired:this.invalid,status:this.pending?'authorizing':this.health,pending:this.pending?{code:this.pending.userCode,url:this.pending.url,expiresAt:this.pending.expiresAt}:null,message:this.message};}
+  view(){return {user:this.saved?.user||null,chatReplies:!!this.saved?.token?.scope?.includes('user:write:chat'),reauthRequired:this.invalid,status:this.pending?'authorizing':this.health,pending:this.pending?{code:this.pending.userCode,url:this.pending.url,expiresAt:this.pending.expiresAt}:null,message:this.message};}
   persist(value){try{this.save(value);}catch{throw publicError('Не удалось сохранить вход в защищённом хранилище Windows. Проверьте доступ к папке данных; повторяем автоматически.');}}
   invalidate(message){
     if(this.invalid)return;
@@ -52,7 +53,7 @@ class TwitchAuth extends EventEmitter {
   resume(){if(this.pending){const generation=this.serial;this.timer=setTimeout(()=>void this.poll(generation),0);this.timer.unref?.();}}
   async start(id){
     this.cancel();const generation=this.serial;id=clientId(id);this.message='Получаем код Twitch';this.emit('change');
-    const sdk=await this.sdk();const info=await sdk.startDeviceCodeFlow(id,SCOPES);
+    const sdk=await this.sdk();const info=await sdk.startDeviceCodeFlow(id,LOGIN_SCOPES);
     if(generation!==this.serial)return;
     const pending={...info,clientId:id,url:verificationUrl(info.verificationUri),expiresAt:this.now()+info.expiresIn*1000,interval:Math.max(5,info.interval||5)*1000};
     try{this.savePending(pending);}catch{throw publicError('Не удалось сохранить незавершённый вход. Проверьте защищённое хранилище Windows.');}
@@ -65,7 +66,7 @@ class TwitchAuth extends EventEmitter {
     const pending=this.pending;
     if(this.now()>=pending.expiresAt){this.cancel();this.message='Код истёк. Нажмите «Войти через Twitch» ещё раз.';this.emit('change');return;}
     try{
-      const sdk=await this.sdk();const token=await sdk.exchangeDeviceCode(pending.clientId,pending.deviceCode,SCOPES);
+      const sdk=await this.sdk();const token=await sdk.exchangeDeviceCode(pending.clientId,pending.deviceCode,LOGIN_SCOPES);
       if(generation!==this.serial)return;
       const info=await sdk.getTokenInfo(token.accessToken,pending.clientId);
       if(generation!==this.serial)return;

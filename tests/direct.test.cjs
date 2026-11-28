@@ -129,9 +129,9 @@ test('direct subscription forwards chat and records observed shoutouts without p
 });
 test('incoming raids forward only for the current broadcaster and live connection',async t=>{
   const f=directFixture(t);await f.ready();const events=[];f.bridge.on('event',(...args)=>events.push(args));
-  const event={raidedBroadcasterId:'actor',raidingBroadcasterId:'raider-id',raidingBroadcasterName:'raider'};
+  const event={raidedBroadcasterId:'actor',raidingBroadcasterId:'raider-id',raidingBroadcasterName:'raider',viewers:42};
   f.listener.raid({...event,raidedBroadcasterId:'other'});assert.equal(events.length,0);
-  f.listener.raid(event);assert.deepEqual(events,[['Raid',{raider:{id:'raider-id',login:'raider'},broadcaster:{id:'actor'}}]]);
+  f.listener.raid(event);assert.deepEqual(events,[['Raid',{viewers:42,raider:{id:'raider-id',login:'raider'},broadcaster:{id:'actor'}}]]);
   f.listener.disconnect();f.listener.raid(event);assert.equal(events.length,1);
   const old=f.listener;f.bridge.reset();old.raid(event);assert.equal(events.length,1);
 });

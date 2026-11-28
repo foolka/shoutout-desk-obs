@@ -6,9 +6,15 @@
 		<meta name="badge-build" content="SHOUTOUT_BADGE_BUILD">
 		<title>Shoutout Desk · Бейджики</title>
 		<link rel="stylesheet" href="/badge.css">
+		<link rel="stylesheet" href="/scene.css">
 	</head>
 	<body class="overlay">
-		<div id="stage" class="badge-stage" aria-live="polite"></div>
+		<div id="scene" class="b-scene">
+			<div id="stage" class="badge-stage b-scene__badge" aria-live="polite"></div>
+			<div id="clip-name" class="b-scene__name" hidden></div>
+			<div id="clip" class="b-scene__clip" hidden></div>
+			<div id="clip-title" class="b-scene__title" hidden><span id="clip-title-text" class="b-scene__title-text"></span></div>
+		</div>
 		<script src="/purify.js"></script>
 		<script src="/custom-template.js"></script>
 		<script src="/custom-render.js"></script>

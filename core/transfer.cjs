@@ -1,6 +1,7 @@
 const {normalizeLogin} = require('./store.cjs');
 const {DatabaseSync} = require('node:sqlite');
 const {style,person}=require('./badges/config.cjs');
+const {settings}=require('./showcase.cjs');
 
 // Import presentation only; source keys and authentication never belong in exports.
 function mergeBadges(saved, incoming) {
@@ -21,6 +22,7 @@ function exportBundle(store, account) {
     format:'shoutout-desk-obs', version:1, exportedAt:store.now(),
     account:{id:account, channel:store.lastAccount().channel},
     badges:store.meta('badges:config:'+account,null),
+    showcase:store.meta('showcase:config:'+account,null),
     cooldownHours:store.prefs().cooldownHours,
     cooldownResetAt:store.cooldownResetAt(account),
     people:store.db.prepare('SELECT login,added_at,active FROM channel_people WHERE account=?').all(account),
@@ -39,6 +41,7 @@ function readDesktop(file) {
     return {
       format:'shoutout-desk-obs', version:1, account,
       badges:JSON.parse(db.prepare('SELECT value FROM preferences WHERE key=?').get('badges:config:'+account.id)?.value||'null'),
+      showcase:JSON.parse(db.prepare('SELECT value FROM preferences WHERE key=?').get('showcase:config:'+account.id)?.value||'null'),
       cooldownHours:JSON.parse(db.prepare("SELECT value FROM preferences WHERE key='cooldownHours'").get()?.value || '24'),
       cooldownResetAt:JSON.parse(db.prepare('SELECT value FROM preferences WHERE key=?').get('cooldownReset:'+account.id)?.value || '0'),
       people:tables.has('channel_people')?db.prepare("SELECT login,added_at,active FROM channel_people WHERE account=? OR account=''").all(account.id):db.prepare('SELECT login,added_at,active FROM people').all(),
@@ -74,12 +77,13 @@ function importBundle(store, value, account) {
   store.db.exec('BEGIN IMMEDIATE');
   try {
     if(value.badges!=null)store.setMeta('badges:config:'+account,mergeBadges(store.meta('badges:config:'+account,null),value.badges));
+    if(value.showcase!=null){const incoming=settings(value.showcase);if(store.meta('showcase:config:'+account,null)===null)store.setMeta('showcase:config:'+account,incoming);}
     for (const p of people) store.db.prepare('INSERT INTO channel_people VALUES (?,?,?,?) ON CONFLICT(account,login) DO UPDATE SET active=MAX(active,excluded.active),added_at=MIN(added_at,excluded.added_at)').run(account,p.login,p.added_at,p.active);
     for (const a of attempts) store.db.prepare('INSERT OR IGNORE INTO attempts(id,account,login,created_at,started_at,finished_at,status,detail,trigger) VALUES (?,?,?,?,?,?,?,?,?)').run(a.id,account,a.login,a.created_at,a.started_at,a.finished_at,a.status,a.detail,a.trigger);
     for (const o of observed) store.db.prepare('INSERT OR IGNORE INTO observed_shoutouts VALUES (?,?,?)').run(account,o.login,o.stamp);
     // Import never resumes automation or replays old pending requests.
-    store.db.prepare('INSERT OR REPLACE INTO preferences VALUES (?,?)').run('enabled','false');
-    store.db.prepare('INSERT OR REPLACE INTO preferences VALUES (?,?)').run('cooldownHours',JSON.stringify(hours));
+    store.setMeta('enabled',false);
+    store.setMeta('cooldownHours',hours);
     store.setMeta('cooldownReset:'+account,Math.max(resetAt,store.cooldownResetAt(account)));
     store.db.exec('COMMIT');
   } catch (error) { store.db.exec('ROLLBACK'); throw error; }

@@ -21,6 +21,9 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run test:badge-custom
+      - run: npm run test:showcase
+      - run: npm run test:clip-reconnect
+      - run: npm run test:clip-native
       - name: Check six badge designs, customization and source reconnect
         run: |
           node tools/test-badge-designs.cjs

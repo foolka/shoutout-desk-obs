@@ -56,7 +56,8 @@ class Bridge extends EventEmitter {
       const requestId=randomUUID();
       const timer=setTimeout(()=>{this.results.delete(requestId);reject(Error('Нет ответа от связки'));},25000);
       this.results.set(requestId,{resolve,reject,timer});
-      this.request('DoAction',{action:{id:ACTION_ID},args:{sd_op:op,sd_request:requestId,sd_key:this.config.secret,sd_operation:args.operationId||'',sd_login:args.login||'',sd_account:args.account||''}}).catch(error=>{
+      this.request('DoAction',{action:{id:ACTION_ID},args:{sd_op:op,sd_request:requestId,sd_key:this.config.secret,sd_operation:args.operationId||'',sd_login:args.login||'',sd_account:args.account||'',sd_recent:args.recent===true,
+        sd_limit:args.limit??10,sd_after:args.after||'',sd_start:args.start??0,sd_end:args.end??0,sd_rank:args.rank??0,sd_days:args.days??0,sd_title:args.title||''}}).catch(error=>{
         clearTimeout(timer);this.results.delete(requestId);reject(error);
       });
     });

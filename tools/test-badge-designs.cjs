@@ -19,9 +19,9 @@ let browser;
   await page.setViewportSize({width:1280,height:1000});await page.goto(service.editor('sayrek_liss'));
   await page.waitForFunction(()=>document.querySelector('#description').value.length>0);
   assert.equal(await page.locator('#description').inputValue(),description);assert(await page.locator('[data-design=air]').last().count());
-  assert.equal(await page.locator('#designs button').count(),7);assert(await page.locator('#designs button').first().isDisabled());
+  assert.equal(await page.locator('#designs button').count(),8);assert(await page.locator('#designs button').first().isDisabled());
   await page.locator('#default-theme').click();
-  const chosen={air:'#ffbb88',pass:'#3b254a',sticker:'#bdd8ef',terminal:'#153a2b',ticket:'#ffdde5',frame:'#e7f0fb'};
+  const chosen={air:'#ffbb88',pass:'#3b254a',sticker:'#bdd8ef',terminal:'#153a2b',ticket:'#ffdde5',frame:'#e7f0fb',mint:'#edfff9'};
   for(const design of DESIGNS.filter(d=>d.id!=='custom')){await page.locator('#designs [data-design='+design.id+']').click();await page.locator('#f-background1').fill(chosen[design.id]);await page.locator('#f-stampColor').fill('#9b3f63');}
   for(const design of DESIGNS.filter(d=>d.id!=='custom')){await page.locator('#designs [data-design='+design.id+']').click();assert.equal(await page.locator('#f-background1').inputValue(),chosen[design.id]);}
   await page.locator('#designs [data-design=sticker]').click();
@@ -40,7 +40,7 @@ let browser;
   assert.equal(service.frame().event.style.design,'pass');assert.equal(service.frame().event.description,description);
   assert.equal(service.info().url,url);assert.equal(JSON.stringify(service.rule('mrdratato')),otherBefore);assert.equal(JSON.stringify(store.history('123')),historyBefore);
   service.current=null;service.queue=[];
-  await overlay.evaluate(()=>window.probe=new BadgeView(document.querySelector('.badge-stage')));
+  await overlay.evaluate(()=>{const stage=document.createElement('div');stage.className='badge-stage';stage.style='width:100vw;height:100vh';document.body.replaceChildren(stage);window.probe=new BadgeView(stage);});
   let cases=0;
   for(const design of DESIGNS.filter(d=>d.id!=='custom')){
     for(const font of FONTS){

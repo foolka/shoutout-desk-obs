@@ -1,5 +1,6 @@
 const {EventEmitter}=require('node:events');
 const {loadSdk,safeError,publicError}=require('./twitch-auth.cjs');
+const {showcaseCall}=require('./showcase-twitch.cjs');
 async function deadline(task,ms){
   let timer;
   try{return await Promise.race([task,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Preparation timed out')),ms);})]);}
@@ -37,7 +38,7 @@ class DirectBridge extends EventEmitter {
       }});
       chat=listener.onChannelChatMessage(this.target.id,this.actor,event=>{
         if(!this.ready||this.closed||epoch!==this.epoch)return;
-        this.emit('event','ChatMessage',{user:{id:event.chatterId,login:event.chatterName},broadcaster:{id:event.broadcasterId},sharedChatSource:{id:event.sourceBroadcasterId||''}});
+        this.emit('event','ChatMessage',{id:event.messageId,text:event.messageText,user:{id:event.chatterId,login:event.chatterName},broadcaster:{id:event.broadcasterId},sharedChatSource:{id:event.sourceBroadcasterId||''}});
       });
       shoutout=listener.onChannelShoutoutCreate(this.target.id,this.actor,event=>{
         if(this.closed||epoch!==this.epoch||event.broadcasterId!==this.target.id)return;
@@ -46,7 +47,7 @@ class DirectBridge extends EventEmitter {
       });
       raid=listener.onChannelRaidTo(this.target.id,event=>{
         if(!this.ready||this.closed||epoch!==this.epoch||event.raidedBroadcasterId!==this.target.id)return;
-        this.emit('event','Raid',{raider:{id:event.raidingBroadcasterId,login:event.raidingBroadcasterName},broadcaster:{id:event.raidedBroadcasterId}});
+        this.emit('event','Raid',{viewers:event.viewers,raider:{id:event.raidingBroadcasterId,login:event.raidingBroadcasterName},broadcaster:{id:event.raidedBroadcasterId}});
       });
       this.connectTimer=setTimeout(()=>this.fail('Twitch не подтвердил подключение к чату. Повторяем.',epoch),30000);this.connectTimer.unref?.();listener.start();
     }catch(error){this.fail(error.publicMessage||safeError(error),epoch);}
@@ -60,6 +61,7 @@ class DirectBridge extends EventEmitter {
     if(this.closed)throw publicError('Подключение закрыто.');
     if(op==='probe')return {status:'unknown'};
     if(!this.api)throw publicError('Twitch ещё не подключён.');
+    if(['showcase-profile','showcase-clips','showcase-no-clips','showcase-clip-dispatched','showcase-clip-error'].includes(op))return showcaseCall(this,op,args);
     if(op==='profile'){
       const user=await this.api.asUser(this.actor,api=>api.users.getUserByName(args.login));
       return {profile:user?{displayName:user.displayName,avatarUrl:user.profilePictureUrl}:null};

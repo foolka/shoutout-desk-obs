@@ -7,7 +7,7 @@ const store=new Store(':memory:');store.rememberAccount('123','owner');store.add
 const service=new Badges({store,account:()=> '123',port:0});
 let browser;
 
-// Exercise editable controls and reconnecting sources on an isolated HTTP server.
+// Exercise editable controls and a stale source using only an isolated HTTP server.
 (async()=>{
   await service.start();browser=await chromium.launch({headless:true,channel:'chrome'});
   const context=await browser.newContext({viewport:{width:1280,height:900}}),page=await context.newPage();
@@ -25,7 +25,7 @@ let browser;
   assert.equal(saved.width,360);assert.equal(saved.stampOffsetX,-30);assert.equal(saved.backgroundOpacity,0);
   assert.equal(saved.shadowOpacity,0);assert.equal(saved.showHandle,false);assert.equal(saved.headerText,'НАШ ГОСТЬ');
   const overlay=await context.newPage();await overlay.goto(service.info().url);
-  await overlay.evaluate(()=>window.probe=new BadgeView(document.querySelector('.badge-stage')));
+  await overlay.evaluate(()=>{const stage=document.createElement('div');stage.className='badge-stage';stage.style='width:100vw;height:100vh';document.body.replaceChildren(stage);window.probe=new BadgeView(stage);});
   for(const design of DESIGNS.filter(d=>d.id!=='custom')){
     const actual=await overlay.evaluate(data=>{
       window.probe.render(data);
@@ -35,17 +35,22 @@ let browser;
     assert.equal(actual.width,360);assert(actual.background.endsWith('00'));assert.equal(actual.shape,'0px');
     assert.equal(actual.weight,'900');assert.equal(actual.handle,true);assert.equal(actual.stamp,'translate(-30px, 24px)');
   }
-  await overlay.close();service.current=null;service.queue=[];
-  let failedRequests=0;
-  const reconnect=await context.newPage();
-  await reconnect.route('**/api/view/*',async route=>{
-    if(failedRequests<2){failedRequests++;await route.abort('connectionrefused');return;}
+  await overlay.close();service.clients.clear();service.current=null;service.queue=[];
+  await service.test('friend');assert.equal(service.queue.length,1);assert.equal(service.current,null);
+  let loads=0,staleRequests=0;
+  const stale=await context.newPage();
+  await stale.route('**/overlay/*',async route=>{
+    loads++;
+    if(loads===1){
+      const html=fs.readFileSync(path.join(__dirname,'../core/badges/web/overlay.html'),'utf8').replace('SHOUTOUT_BADGE_BUILD','0'.repeat(64));
+      await route.fulfill({contentType:'text/html',body:html});return;
+    }
     await route.continue();
   });
-  await service.test('friend');const eventId=service.current.id;
-  await reconnect.goto(service.info().url);
-  await reconnect.waitForFunction(()=>document.querySelector('.shoutout-badge')?.hidden===false);
-  assert.equal(failedRequests,2);assert.equal(service.current.id,eventId);assert.equal(service.current.login,'friend');
+  stale.on('request',request=>{if(request.url().includes('build='+'0'.repeat(64)))staleRequests++;});
+  await stale.goto(service.info().url);
+  await stale.waitForFunction(()=>document.querySelector('.shoutout-badge')?.hidden===false);
+  assert(staleRequests>0);assert(loads>=2);assert.equal(service.current.login,'friend');
   assert.equal(service.queue.length,0);assert.equal(store.history('123').length,0);
-  console.log(JSON.stringify({ok:true,designs:6,controlsPersist:true,zeroOpacity:true,sourceReconnect:true,currentBadgePreserved:true}));
+  console.log(JSON.stringify({ok:true,designs:6,controlsPersist:true,zeroOpacity:true,staleSourceReload:true,queuedBadgePreserved:true}));
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{await browser?.close();service.close();store.close();});

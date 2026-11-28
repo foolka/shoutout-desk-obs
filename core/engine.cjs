@@ -76,7 +76,7 @@ class Engine {
   }
   announce(data){try{this.onShoutout(data);}catch{ /* Visuals do not control shoutout delivery. */ }}
   apply(row,result) {
-    if(result.status==='sent') {const stamp=Number(result.sentAt)||this.store.now();this.store.finish(row.id,'sent','',stamp);this.announce({account:row.account,login:row.login,stamp,profile:result.profile});}
+    if(result.status==='sent') {const stamp=Number(result.sentAt)||this.store.now();this.store.finish(row.id,'sent','',stamp);this.announce({account:row.account,login:row.login,stamp,profile:result.profile,trigger:row.trigger});}
     else if(result.status==='deferred') this.store.defer(row.id,result.detail);
     else if(result.status==='offline') { this.store.finish(row.id,'cancelled','Канал не в эфире'); this.live=false;this.store.cancelQueue('Канал не в эфире'); }
     else if(result.status==='cancelled'&&this.store.raidAhead(row)&&this.store.canSend(row.id)) this.store.deferForRaid(row.id);

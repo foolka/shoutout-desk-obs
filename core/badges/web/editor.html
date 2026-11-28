@@ -1,11 +1,79 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Бейджики · Shoutout Desk</title><link rel="stylesheet" href="/badge.css"><link rel="stylesheet" href="/editor.css"><link rel="stylesheet" href="/custom-editor.css"></head>
-<body>
+<html lang="ru">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width,initial-scale=1">
+	<title>Бейджики · Shoutout Desk</title>
+	<link rel="stylesheet" href="/badge.css">
+	<link rel="stylesheet" href="/editor.css">
+	<link rel="stylesheet" href="/custom-editor.css">
+	<link rel="stylesheet" href="/scene.css">
+	<link rel="stylesheet" href="/editor-guard.css">
+</head>
+<body class="b-editor-page">
 <header><div><span class="eyebrow">SHOUTOUT DESK · LOCAL PREVIEW</span><h1>Бейджики</h1></div><label class="toggle"><input id="global-enabled" type="checkbox"><span>Показывать бейджики</span></label></header>
 <main>
   <section class="preview-section"><div class="preview-heading"><h2>Предпросмотр</h2><div class="preview-actions"><button id="animate" class="icon-button" title="Повторить появление и уход" aria-label="Повторить появление и уход"><i data-lucide="rotate-cw"></i></button><button id="animate-exit" class="icon-button" title="Проверить уход" aria-label="Проверить уход"><i data-lucide="log-out"></i></button></div></div><div id="preview" class="badge-stage"></div>
-    <div class="source-row"><label class="source-field">URL источника OBS<input id="source-url" readonly spellcheck="false"></label><button id="copy" class="icon-button" title="Скопировать URL" aria-label="Скопировать URL"><i data-lucide="copy"></i></button><span class="size" id="source-size">560 × 560</span></div>
+    <div class="source-row"><label class="source-field">Источник OBS · бейджики<input id="source-url" readonly spellcheck="false"></label><button id="copy" class="icon-button" title="Скопировать URL бейджиков" aria-label="Скопировать URL бейджиков"><i data-lucide="copy"></i></button><span class="size" id="source-size">По умолчанию: 560 × 560</span></div>
   </section>
+	<section class="b-scene-editor" id="scene-editor">
+		<div class="b-scene-editor__heading">
+			<h2>Клипы в OBS</h2>
+			<div class="b-scene-editor__size">По умолчанию: 1280 × 720 · 16:9</div>
+		</div>
+		<div class="source-row">
+			<label class="source-field">Источник OBS · клипы<input id="clip-source-url" readonly spellcheck="false"></label>
+			<button id="clip-copy" class="icon-button" title="Скопировать URL клипов" aria-label="Скопировать URL клипов"><i data-lucide="copy"></i></button>
+		</div>
+		<div class="b-scene-editor__viewport" id="scene-viewport">
+			<div id="scene-clip-name" class="b-scene__name">FermionaPlay</div>
+			<div id="scene-clip" class="b-scene__clip b-scene-editor__placeholder">Клип Twitch · 16:9</div>
+			<div id="scene-clip-title" class="b-scene__title"><span class="b-scene__title-text">Название клипа</span></div>
+		</div>
+		<div id="scene-fields" class="b-scene-editor__fields"></div>
+		<div class="b-scene-editor__fields">
+			<label>Команда<input id="scene-command" value="!srs" maxlength="31" spellcheck="false"></label>
+			<label>Разрешённые ники, через запятую<input id="scene-allowed" spellcheck="false"></label>
+			<label class="toggle"><input id="scene-auto-raid" type="checkbox"><span>Клип автоматически при рейде</span></label>
+		</div>
+		<div class="b-scene-editor__heading">
+			<div id="scene-status" class="b-scene-editor__status" role="status"></div>
+			<button id="scene-stop" class="b-scene-editor__action" type="button"><i data-lucide="square"></i><span>Остановить показ</span></button>
+			<button id="scene-save" class="primary b-scene-editor__action" type="button"><i data-lucide="save"></i><span>Сохранить настройки клипов</span></button>
+		</div>
+		<details id="scene-command-reference" class="b-scene-editor__reference">
+			<summary class="b-scene-editor__reference-toggle"><i data-lucide="book-open"></i><span>Справочник команд и модификаторов</span></summary>
+			<div class="b-scene-editor__reference-note">Топ: по общему числу просмотров, не по лайкам. Период: дата создания клипа, не просмотры за этот период.</div>
+			<ul class="b-scene-editor__examples">
+				<li class="b-scene-editor__example" data-command-suffix="">
+					<div class="b-scene-editor__command-row"><code class="b-scene-editor__command"></code><button class="icon-button b-scene-editor__action js-command-copy" type="button" title="Копировать пример команды" aria-label="Копировать пример команды"><i data-lucide="copy"></i></button></div>
+					<div>Случайный из топ-10 по просмотрам за последние 60 дней. Если список пуст, из топ-10 за всё время.</div>
+				</li>
+				<li class="b-scene-editor__example" data-command-suffix=" -all">
+					<div class="b-scene-editor__command-row"><code class="b-scene-editor__command"></code><button class="icon-button b-scene-editor__action js-command-copy" type="button" title="Копировать пример команды" aria-label="Копировать пример команды"><i data-lucide="copy"></i></button></div>
+					<div>Случайный из всех доступных клипов канала за всё время. Большой список загружается дольше.</div>
+				</li>
+				<li class="b-scene-editor__example" data-command-suffix=" -top3">
+					<div class="b-scene-editor__command-row"><code class="b-scene-editor__command"></code><button class="icon-button b-scene-editor__action js-command-copy" type="button" title="Копировать пример команды" aria-label="Копировать пример команды"><i data-lucide="copy"></i></button></div>
+					<div>Именно третий клип по просмотрам за всё время. Число после top: место в рейтинге.</div>
+				</li>
+				<li class="b-scene-editor__example" data-command-suffix=" -top1-30">
+					<div class="b-scene-editor__command-row"><code class="b-scene-editor__command"></code><button class="icon-button b-scene-editor__action js-command-copy" type="button" title="Копировать пример команды" aria-label="Копировать пример команды"><i data-lucide="copy"></i></button></div>
+					<div>Первый по просмотрам среди клипов, созданных за последние 30 дней. Первое число: место; второе: дни.</div>
+				</li>
+				<li class="b-scene-editor__example" data-command-suffix=" [Полное название клипа]">
+					<div class="b-scene-editor__command-row"><code class="b-scene-editor__command"></code><button class="icon-button b-scene-editor__action js-command-copy" type="button" title="Копировать пример команды" aria-label="Копировать пример команды"><i data-lucide="copy"></i></button></div>
+					<div>Точное полное название из всех клипов канала. Регистр и лишние пробелы не важны. При одинаковых названиях: самый просматриваемый.</div>
+				</li>
+				<li class="b-scene-editor__example" data-command-suffix=" -stop" data-command-no-login>
+					<div class="b-scene-editor__command-row"><code class="b-scene-editor__command"></code><button class="icon-button b-scene-editor__action js-command-copy" type="button" title="Копировать пример команды" aria-label="Копировать пример команды"><i data-lucide="copy"></i></button></div>
+					<div>Досрочная остановка текущего клипа без ника. Без ожидания отката. Бейджики и следующие клипы в очереди сохраняются.</div>
+				</li>
+			</ul>
+			<div class="b-scene-editor__reference-note">Случайный выбор: без повторов последних пяти клипов, если хватает вариантов. Иначе повторяется самый давний. Точное название и место в топе запускаются независимо от этой истории.</div>
+			<div class="b-scene-editor__reference-note">ник и @ник равнозначны. Одна команда: один модификатор или название. Доступ: владелец канала и разрешённые ники. Если нужного места или названия нет, другой клип не подставляется. Место: 1–10 000; дни: 1–36 500.</div>
+		</details>
+	</section>
   <div class="workspace">
     <section class="people-section"><h2>Стримеры <span id="count"></span></h2><input id="search" type="search" placeholder="Поиск по нику" aria-label="Поиск по нику"><div id="people"></div><div id="empty" hidden>Список пуст</div></section>
     <section class="settings-section"><div class="settings-heading"><h2 id="selected-name">Общая тема</h2><button id="default-theme" title="Редактировать общую тему"><i data-lucide="palette"></i><span>Общая тема</span></button></div>
@@ -57,6 +125,21 @@
       <div class="save-row"><span id="save-status" role="status">Без изменений</span><button id="reset" title="Сбросить цвета выбранного оформления"><i data-lucide="rotate-ccw"></i><span>Сбросить цвета</span></button><button id="save" class="primary"><i data-lucide="save"></i><span>Сохранить</span></button></div>
     </section>
   </div>
-</main><div id="notice" role="status" hidden></div>
-<script src="/icons.js"></script><script src="/purify.js"></script><script src="/custom-template.js"></script><script src="/custom-render.js"></script><script src="/render.js"></script><script src="/editor.js"></script>
+</main><div id="notice" class="b-editor-notice" role="status" hidden></div>
+<div class="b-editor-actions">
+	<div id="editor-pending" class="b-editor-actions__status" role="status">Все изменения сохранены</div>
+	<button id="editor-save-all" class="primary b-editor-actions__button" type="button" disabled><i data-lucide="save"></i><span>Сохранить</span></button>
+	<button id="editor-close" class="b-editor-actions__button b-editor-actions__close" type="button" title="Закрыть редактор" aria-label="Закрыть редактор"><i data-lucide="x"></i></button>
+</div>
+<dialog id="editor-unsaved" class="b-editor-dialog" aria-labelledby="editor-unsaved-title" aria-describedby="editor-unsaved-summary">
+	<h2 id="editor-unsaved-title" class="b-editor-dialog__title">Есть несохранённые изменения</h2>
+	<div id="editor-unsaved-summary" class="b-editor-dialog__summary"></div>
+	<div id="editor-unsaved-error" class="b-editor-dialog__error" role="alert" hidden></div>
+	<div class="b-editor-dialog__actions">
+		<button id="editor-unsaved-stay" class="b-editor-dialog__button" type="button">Продолжить редактирование</button>
+		<button id="editor-unsaved-discard" class="b-editor-dialog__button" type="button">Не сохранять</button>
+		<button id="editor-unsaved-save" class="primary b-editor-dialog__button" type="button"><i data-lucide="save"></i><span>Сохранить</span></button>
+	</div>
+</dialog>
+<script src="/icons.js"></script><script src="/purify.js"></script><script src="/custom-template.js"></script><script src="/custom-render.js"></script><script src="/render.js"></script><script src="/editor-guard.js"></script><script src="/editor.js"></script><script src="/scene-editor.js"></script>
 </body></html>

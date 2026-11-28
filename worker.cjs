@@ -35,6 +35,7 @@ const {UpdateMonitor}=require('./core/update-monitor.cjs');
 const {ObsSession,HEARTBEAT_MS}=require('./core/session.cjs');
 const {Diagnostics}=require('./core/diagnostics.cjs');
 const {Badges}=require('./core/badges/service.cjs');
+const {Showcase}=require('./core/showcase.cjs');
 const VERSION=require('./package.json').version;
 
 async function main() {
@@ -60,7 +61,9 @@ async function main() {
   try{await prepareProfile(dir,VERSION,{alternatives:demo?[]:[flag('--standard-profile'),flag('--portable-profile')],confirmFresh:!demo,locale:flag('--locale'),ask});}
   catch(error){if(error.code==='PROFILE_CANCELLED'){reviewInput?.close();return;}throw error;}
   phase='database';
-  const store=new Store(path.join(dir,'shoutouts.sqlite'),Date.now,{resumeQueue:recover});
+  const common=require('./core/shared-profile.cjs').sharedFile({isolated:demo||!flag('--standard-profile')||path.resolve(flag('--standard-profile')).toLowerCase()!==dir.toLowerCase()});
+  const dataRoot=common?path.dirname(common):dir;
+  const store=new Store(common||path.join(dir,'shoutouts.sqlite'),Date.now,{resumeQueue:recover,scope:common?'obs':''});
   const diagnostics=new Diagnostics(dir);
   // The checkbox pauses only this OBS session; startup never resets cooldowns.
   if(!recover)store.setPrefs({enabled:true});
@@ -74,11 +77,12 @@ async function main() {
   try{if(!demo&&!saved)pending=pendingSecrets.load();}catch{notice='Незавершённый вход недоступен. Войдите через Twitch ещё раз.';}
   try{if(!demo)botConnection=botSecrets.load();}catch{notice='Повторите автонастройку Streamer.bot. Список и история сохранены.';}
   const auth=new TwitchAuth({saved,save:v=>secrets.save(v),pending,savePending:v=>pendingSecrets.save(v)});
-  const session=new ObsSession(store);
+  let session=common?null:new ObsSession(store);
   const badges=new Badges({store,account:()=>store.lastAccount().id,port:demo?0:18772,profile:async login=>{
     if(demo)return null;
     const result=await bridge?.call('profile',{login});return result?.profile||null;
   }});
+  badges.showcaseController=new Showcase({store,badges,account:()=>({id:store.lastAccount().id,login:store.lastAccount().channel}),call:(op,args)=>{if(!bridge)throw Error('Twitch не подключён.');return bridge.call(op,args);}});
   await badges.start().catch(()=>{});
   const emit=value=>{if(!closing)process.stdout.write(JSON.stringify(value)+'\n');};
   if(demo){
@@ -92,7 +96,7 @@ async function main() {
     const account=store.lastAccount();
     const history=store.displayHistory(account.id);
     const people=store.people(account.id);
-    const result={version:VERSION,account,auth:auth.view(),prefs:store.prefs(),people,history,notice,update:updates.view(),
+    const result={version:VERSION,account,auth:auth.view(),prefs:store.prefs(),people,history,notice:store.runtime?.status()||notice,update:updates.view(),dataPath:dataRoot,shared:!!store.scope,
       connected:!!engine?.ready,live:!!engine?.live,demo,language:store.meta('language','ru-RU'),
       botPath:botConnection?.exe||'',botConfigured:!!botConnection,
       queue:store.queueState(account.id).count,queueState:store.queueState(account.id),
@@ -103,10 +107,12 @@ async function main() {
   let debounce;
   function changed(){clearTimeout(debounce);debounce=setTimeout(()=>emit({event:'state',data:state()}),80);}
   const updates=new UpdateMonitor(store,VERSION,changed);
-  function disconnect(preserveQueue=false){generation++;engine?.stop();bridge?.close();engine=null;bridge=null;if(!preserveQueue)store.cancelQueue('Подключение остановлено');}
+  function disconnect(preserveQueue=false){generation++;badges.showcaseController?.reset();engine?.stop();bridge?.close();engine=null;bridge=null;if(!preserveQueue)store.cancelQueue('Подключение остановлено');}
   function connect(preserveQueue=false){
     disconnect(preserveQueue);const bot=store.prefs().provider==='bot';
-    if(demo|| (bot?!botConnection:!auth.saved))return changed();
+    if(demo|| (bot?!botConnection:!auth.saved)){session?.close();session=null;store.runtime?.release();return changed();}
+    if(store.runtime&&!store.runtime.claim()){notice=store.runtime.status();return changed();}
+    if(!session)session=new ObsSession(store);
     const epoch=generation,user=bot?store.meta('botAccount',null):auth.saved.user;
     if(user)store.rememberAccount(user.id,user.login||user.channel);
     const current=bridge=bot?new Bridge(botConnection):new DirectBridge({auth,target:{id:user.id,login:user.login},store});
@@ -122,9 +128,9 @@ async function main() {
     current.on('status',message=>{if(epoch===generation){notice=message;changed();}});
     current.on('event',(type,data)=>{
       if(epoch!==generation)return;
-      if(type==='ChatMessage')engine.message(data);
+      if(type==='ChatMessage'){badges.showcaseController?.message(data);engine.message(data);}
       else if(type==='ShoutoutCreated')engine.shoutout(data);
-      else if(type==='Raid')engine.raid(data);
+      else if(type==='Raid'){badges.showcaseController?.raid(data);engine.raid(data);}
       else if(['StreamOnline','StreamOffline'].includes(type)&&!data.isTest&&!data.meta?.isTest){
         const account=String(data.broadcaster?.id||data.user?.id||'');
         if(account!==engine.account)return;
@@ -141,6 +147,7 @@ async function main() {
     state:async()=>state(),
     badges:async p=>({url:badges.editor(p.login||''),...badges.info(),editorUrl:badges.editor(p.login||'')}),
     badgeTest:async p=>badges.test(p.login),
+    clipTest:async p=>badges.showcaseController.test(p.login),
     add:async p=>{const name=store.add(p.login);changed();return name;},
     remove:async p=>{store.remove(p.login);changed();},
     prefs:async p=>{
@@ -190,17 +197,18 @@ async function main() {
       if(!path.isAbsolute(p.path||'')||fs.statSync(p.path).size>64*1024*1024)throw Error('Invalid import file.');
       const value=/\.sqlite$/i.test(p.path)?readDesktop(p.path):JSON.parse(fs.readFileSync(p.path,'utf8'));
       store.setPrefs({enabled:false});store.cancelQueue('Импорт данных');
-      await backupProfile(dir,'before-import');
+      await backupProfile(dataRoot,'before-import');
       const result=importBundle(store,value,engine?.account||store.lastAccount().id);changed();return result;
     },
     update:async()=>{if(demo)throw Error('Demo is offline.');return updates.refresh(true);},
     quit:async()=>shutdown()
   };
   function shutdown(){
-    if(closing)return;disconnect();closing=true;badges.close();updates.stop();auth.dispose();clearTimeout(debounce);clearInterval(tick);clearInterval(refresh);clearInterval(heartbeat);session.close();store.close();process.exit(0);
+    if(closing)return;disconnect();closing=true;badges.close();updates.stop();auth.dispose();clearTimeout(debounce);clearInterval(tick);clearInterval(refresh);clearInterval(heartbeat);clearInterval(sourceHeartbeat);session?.close();store.close();process.exit(0);
   }
-  const heartbeat=setInterval(()=>{session.touch();store.checkpoint();},HEARTBEAT_MS);
-  const tick=setInterval(()=>{if(engine)void engine.tick().catch(()=>{notice='Ошибка обработки очереди. Переподключитесь.';disconnect();changed();});},1000);
+  const heartbeat=setInterval(()=>{session?.touch();store.checkpoint();},HEARTBEAT_MS);
+  const sourceHeartbeat=setInterval(()=>emit({event:'sources',data:[{...badges.info(),clips:undefined,playing:!!badges.playing()},{...badges.clipInfo(),playing:!!badges.playing('clip')}]}),5000);
+  const tick=setInterval(()=>{if(store.runtime&&!bridge&&!demo)connect();if(store.scope)changed();if(engine)void engine.tick().catch(()=>{notice='Ошибка обработки очереди. Переподключитесь.';disconnect();changed();});},1000);
   const refresh=setInterval(async()=>{
     if(refreshing||!engine?.ready)return;refreshing=true;const active=engine;
     try{await active.refresh();}catch(error){if(active===engine){notice=safeError(error);bridge.reset();changed();}}

@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id),view=new BadgeView($('preview'));
 const customView=new BadgeView($('custom-preview'));
 const fragment=new URLSearchParams(location.hash.slice(1));
 const token=fragment.get('key')||sessionStorage.getItem('badge-key')||'';sessionStorage.setItem('badge-key',token);
-let selected=fragment.get('login')||'',state,draft,dirty=false,identity=null,profileEpoch=0,toastTimer,saving=false;
+let selected=fragment.get('login')||'',state,draft,dirty=false,identity=null,profileEpoch=0,toastTimer,saving=false,editRevision=0;
 history.replaceState(null,'',location.pathname);
 const effectNames={fade:'Растворение',left:'Слева',right:'Справа',up:'Снизу',down:'Сверху',zoom:'Приближение',pop:'Пружина',flip:'Поворот по оси',tilt:'Наклон',blur:'Из размытия'};
 const exitNames={fade:'Растворение',left:'Влево',right:'Вправо',up:'Вверх',down:'Вниз',zoom:'Уменьшение',pop:'Пружина',flip:'Поворот по оси',tilt:'Наклон',blur:'В размытие'};
@@ -15,7 +15,8 @@ function field(group,key,text,type,options=[]){
   if(type==='select'){for(const [value,caption]of options){const option=document.createElement('option');option.value=value;option.textContent=caption;input.append(option);}const wrap=document.createElement('span');wrap.className='select-wrap';const icon=document.createElement('i');icon.dataset.lucide='chevron-down';wrap.append(input,icon);label.append(wrap);}
   else if(type==='checkbox'){input.type=type;label.textContent='';label.className='toggle';const caption=document.createElement('span');caption.textContent=text;label.append(input,caption);}
   else{input.type=type;label.append(input);}
-  $(group).append(label);input.oninput=()=>{if(!draft)return;if(type==='number'&&(input.value===''||!input.validity.valid))return;const target=isPaletteKey(key)?draft.style.palettes[draft.style.design]:draft.style;target[key]=type==='checkbox'?input.checked:type==='number'?Number(input.value)/fieldScale(key):input.value;if(key==='stampEnabled')syncStamp();mark();preview();};return input;
+  if(type==='number')input.required=true;
+  $(group).append(label);input.oninput=()=>{if(!draft)return;mark();if(type==='number'&&(input.value===''||!input.validity.valid))return;const target=isPaletteKey(key)?draft.style.palettes[draft.style.design]:draft.style;target[key]=type==='checkbox'?input.checked:type==='number'?Number(input.value)/fieldScale(key):input.value;if(key==='stampEnabled')syncStamp();preview();};return input;
 }
 function fieldScale(key){return key==='descriptionSize'?1.5:1;}
 function isPaletteKey(key){return !!state?.paletteDefaults?.air&&Object.hasOwn(state.paletteDefaults.air,key);}
@@ -58,38 +59,41 @@ field('sizes','avatarShape','Форма аватара','select',[['theme','По
 for(const [key,label] of [['showHeader','Верхняя подпись'],['showHandle','Адрес канала'],['showFooter','Нижняя подпись']])field('typography',key,label,'checkbox');
 for(const [key,label] of [['headerText','Текст сверху'],['footerText','Текст снизу']]){const input=field('typography',key,label,'text');input.maxLength=48;input.placeholder='По оформлению';}
 for(const [group,key,text,min,max]of numeric){const input=field(group,key,text,'number');input.min=min*fieldScale(key);input.max=max*fieldScale(key);input.step=fieldScale(key);}
-function mark(){dirty=true;$('save-status').textContent='Есть изменения';}
+function mark(){dirty=true;editRevision++;$('save-status').textContent='Есть изменения';EditorGuard.refresh();}
 function activeStyle(){return selected&&!draft.custom?state.config.style:draft.style;}
-function preview(play=false){if(!draft)return;const login=selected||state.people[0]?.login||'streamer';const data={login,name:identity?.name||login,avatar:identity?.avatar||'',description:selected?draft.description:'Короткое описание стримера',style:activeStyle()};const custom=data.style.design==='custom',target=custom?customView:view;(custom?view:customView).hide();play?target.play(data,play==='exit'?650+data.style.duration*1000:0):target.render(data);}
+function preview(play=false){if(!draft)return;const login=selected||state.people[0]?.login||'streamer';const data={login,name:identity?.name||login,avatar:identity?.avatar||'',description:selected?draft.description:'Короткое описание стримера',kind:'raid',game:'Dead by Daylight',viewers:42,style:activeStyle()};const custom=data.style.design==='custom',target=custom?customView:view;(custom?view:customView).hide();play?target.play(data,play==='exit'?650+data.style.duration*1000:0):target.render(data);window.updateSceneBadge?.(data);}
 async function loadIdentity(){const epoch=++profileEpoch;identity=null;preview();const login=selected||state.people[0]?.login;if(!login)return;try{const data=await api('profile?login='+encodeURIComponent(login));if(epoch===profileEpoch){identity=data;preview();}}catch{} }
 function people(){
   $('people').replaceChildren();const q=$('search').value.trim().toLowerCase();$('count').textContent=state.people.length;let shown=0;
   for(const person of state.people){if(!person.login.includes(q))continue;shown++;
     const row=document.createElement('div');row.className='person'+(person.enabled?'':' disabled');const choose=document.createElement('button');choose.className='choose';choose.setAttribute('aria-pressed',String(selected===person.login));choose.title=person.login;
     const dot=document.createElement('span');dot.className='dot';const name=document.createElement('span');name.textContent=person.login;choose.append(dot,name);choose.onclick=()=>select(person.login);
-    const test=document.createElement('button');test.className='icon-button test';test.title='Тест: '+person.login;test.setAttribute('aria-label',test.title);const icon=document.createElement('i');icon.dataset.lucide='play';test.append(icon);test.onclick=()=>void testUser(person.login,test);row.append(choose,test);$('people').append(row);
+    const test=document.createElement('button');test.className='icon-button test';test.title='Тест бейджика: '+person.login;test.setAttribute('aria-label',test.title);const icon=document.createElement('i');icon.dataset.lucide='play';test.append(icon);test.onclick=()=>void testUser(person.login,test);
+    const clipTest=document.createElement('button');clipTest.className='icon-button test';clipTest.title='Тест клипа: '+person.login;clipTest.setAttribute('aria-label',clipTest.title);const clipIcon=document.createElement('i');clipIcon.dataset.lucide='clapperboard';clipTest.append(clipIcon);clipTest.onclick=()=>void testUser(person.login,clipTest,true);
+    row.append(choose,test,clipTest);$('people').append(row);
   }
   $('empty').hidden=!!shown;$('empty').textContent=state.people.length?'Ничего не найдено':'Список пуст';icons();
 }
 function select(login,force=false){
-  if(!force&&dirty&&!confirm('Не сохранять изменения и переключиться?'))return;
+  if(!force&&dirty)return EditorGuard.request(()=>select(login,true),{only:['badge'],message:'Сохранить изменения перед выбором другого бейджика?'});
   selected=login;const person=state.people.find(p=>p.login===login);if(login&&!person)selected='';
   draft=structuredClone(person||{enabled:state.config.enabled,custom:true,description:'',style:state.config.style});dirty=false;
   $('selected-name').textContent=selected||'Общая тема';$('person-fields').hidden=!selected;$('default-theme').hidden=!selected;$('person-enabled').checked=draft.enabled;$('person-custom').checked=draft.custom;$('description').value=draft.description;
   $('description-count').textContent=draft.description.length+' / 140';$('theme-controls').disabled=!!selected&&!draft.custom;$('reset').disabled=!!selected&&!draft.custom;
   fillStyle();
-  $('save-status').textContent='Без изменений';people();void loadIdentity();
+  $('save-status').textContent='Без изменений';EditorGuard.refresh();people();void loadIdentity();
 }
 async function save(){
   if(saving)throw Error('Сохранение ещё не завершено.');
-  if(!$('theme-form').reportValidity())throw Error('Проверьте значения оформления.');
+  const invalid=validateBadge();if(invalid){EditorGuard.invalidField(invalid.field,invalid.message);throw Error(invalid.message);}
+  const revision=editRevision;
   saving=true;$('save').disabled=true;
-  try{const result=await api('config',selected?{account:state.account,login:selected,person:draft}:{account:state.account,enabled:state.config.enabled,style:draft.style});state=result;dirty=false;people();$('save-status').textContent='Сохранено';return result;}
+  try{const body=selected?{account:state.account,login:selected,person:draft}:{account:state.account,enabled:state.config.enabled,style:draft.style};body.baseRevision=state.revision;const result=await api('config',body);state=result;dirty=editRevision!==revision;people();$('save-status').textContent=dirty?'Есть изменения':'Сохранено';EditorGuard.refresh();return result;}
   finally{saving=false;$('save').disabled=false;}
 }
-async function testUser(login,button){
+async function testUser(login,button,clip=false){
   button.disabled=true;
-  try{if(dirty&&(selected===login||!selected))await save();await api('test',{account:state.account,login});notice('Тестовая плашка отправлена в источник OBS');}
+  try{if(dirty&&(selected===login||!selected))await save();const result=await api(clip?'test-clip':'test',{account:state.account,login});notice(result?.notice||'Тестовая плашка отправлена в источник OBS');}
   catch(error){notice(error.message,true);}finally{button.disabled=false;}
 }
 $('save').onclick=()=>void save().catch(error=>notice(error.message,true));
@@ -100,9 +104,11 @@ $('person-custom').onchange=()=>{draft.custom=$('person-custom').checked;$('them
 $('description').oninput=()=>{draft.description=$('description').value;$('description-count').textContent=draft.description.length+' / 140';mark();preview();};
 $('test-selected').onclick=()=>void testUser(selected,$('test-selected'));
 $('reset').onclick=()=>{draft.style.palettes[draft.style.design]=structuredClone(state.paletteDefaults[draft.style.design]);fillStyle();mark();preview();};
-$('global-enabled').onchange=async()=>{const input=$('global-enabled');input.disabled=true;try{const next=await api('config',{account:state.account,enabled:input.checked,style:state.config.style});state=next;notice(input.checked?'Показ включён':'Показ выключен');}catch(error){input.checked=state.config.enabled;notice(error.message,true);}finally{input.disabled=false;}};
+$('global-enabled').onchange=async()=>{const input=$('global-enabled');input.disabled=true;try{const next=await api('config',{account:state.account,baseRevision:state.revision,enabled:input.checked,style:state.config.style});state=next;notice(input.checked?'Показ включён':'Показ выключен');}catch(error){input.checked=state.config.enabled;notice(error.message,true);}finally{input.disabled=false;}};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('source-url').value);notice('URL скопирован');}catch{$('source-url').select();document.execCommand('copy');notice('URL выбран для копирования');}};
-window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
+// Bring validation failures into view instead of silently blocking the close button.
+function validateBadge(){const field=$('theme-form').querySelector('input:invalid,select:invalid,textarea:invalid');return field?{field,message:'Проверьте выделенное поле: '+field.validationMessage}:null;}
+EditorGuard.register('badge',{get name(){return selected?'бейджик @'+selected:'общая тема бейджиков';},dirty:()=>dirty,validate:validateBadge,save,discard:()=>{dirty=false;}});
 // Build controls from the server's supported designs and palettes.
 async function init(){
   state=await api('config');
@@ -119,8 +125,9 @@ async function init(){
   field('typography','font','Шрифт','select',state.fonts.map(f=>[f,f]));
   field('motion','effect','Появление','select',state.effects.map(e=>[e,effectNames[e]]));
   field('motion','exitEffect','Уход','select',state.exitEffects.map(e=>[e,exitNames[e]]));
-  $('source-url').value=state.url;$('source-size').textContent=BadgeView.dimensions.width+' × '+BadgeView.dimensions.height;
-  $('global-enabled').checked=state.config.enabled;select(selected,true);icons();
+  $('source-url').value=state.url;$('source-size').textContent='По умолчанию: '+state.width+' × '+state.height;
+  window.initSceneEditor?.(state);
+  $('global-enabled').checked=state.config.enabled;select(selected,true);icons();EditorGuard.ready();
 }
 init().catch(error=>{$('save').disabled=true;$('global-enabled').disabled=true;notice(error.message,true);});
 

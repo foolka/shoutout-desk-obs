@@ -13,12 +13,15 @@
 class ShoutoutDockTest {
 public:
     static void require(bool value,const char *message){if(!value){std::fprintf(stderr,"%s\n",message);std::exit(1);}}
-    static void state(ShoutoutDock *dock,bool required,const QString &status){
-        dock->state["auth"]=QJsonObject{{"user",QJsonObject{{"id","999001"},{"login","demo_channel"}}},{"reauthRequired",required},{"status",status}};
+    static void state(ShoutoutDock *dock,bool required,const QString &status,bool chatReplies=true){
+        dock->state["auth"]=QJsonObject{{"user",QJsonObject{{"id","999001"},{"login","demo_channel"}}},{"chatReplies",chatReplies},{"reauthRequired",required},{"status",status}};
         auto prefs=dock->state.value("prefs").toObject();prefs["provider"]="direct";dock->state["prefs"]=prefs;dock->render();
     }
     static void run(ShoutoutDock *dock,QDockWidget *host,const QString &output){
         require(!dock->state.isEmpty(),"Worker did not initialize");
+        state(dock,false,"ready",false);
+        require(!dock->loginButton->isHidden(),"Missing chat permission hides optional reauthorization");
+        require(!dock->authWarning,"Optional chat permission invalidated the working shoutout session");
         state(dock,false,"retrying");host->hide();
         QTimer::singleShot(2200,dock,[=]{
             require(!dock->authWarning,"Network failure displayed a login warning");

@@ -2,8 +2,9 @@ const EFFECTS=['fade','left','right','up','down','zoom','pop','flip','tilt','blu
 const FONTS=['Segoe UI','Arial','Verdana','Tahoma','Trebuchet MS','Georgia','Impact','Courier New'];
 const STAMP_POSITIONS=['top-right','top-left','bottom-right','bottom-left'];
 const CUSTOM=require('./web/custom-template.js');
-const DESIGNS=[{id:'air',name:'Эфир'},{id:'pass',name:'Пропуск'},{id:'sticker',name:'Стикер'},{id:'terminal',name:'Терминал'},{id:'ticket',name:'Билет'},{id:'frame',name:'Портрет'},{id:'custom',name:'Свой HTML / CSS'}];
+const DESIGNS=[{id:'air',name:'Эфир'},{id:'pass',name:'Пропуск'},{id:'sticker',name:'Стикер'},{id:'terminal',name:'Терминал'},{id:'ticket',name:'Билет'},{id:'frame',name:'Портрет'},{id:'mint',name:'Мятный портрет'},{id:'custom',name:'Свой HTML / CSS'}];
 const PALETTES={
+  mint:{background1:'#f0fff8',background2:'#b2efda',surfaceColor:'#e7fff5',borderColor:'#77cdb2',accentColor:'#139a80',accentTextColor:'#ffffff',textColor:'#173c35',descriptionColor:'#335d51',mutedColor:'#477b6b',avatarBackground:'#b4e8d7',avatarBorderColor:'#ffffff',shadowColor:'#579d88',stampColor:'#b53b60'},
   air:{background1:'#fcfcfb',background2:'#fcfcfb',surfaceColor:'#fcfcfb',borderColor:'#d7dcd8',accentColor:'#cf5046',accentTextColor:'#ffffff',textColor:'#252a29',descriptionColor:'#303931',mutedColor:'#647169',avatarBackground:'#77a998',avatarBorderColor:'#ffffff',shadowColor:'#b4c7bb',stampColor:'#c63d3a'},
   pass:{background1:'#262a27',background2:'#262a27',surfaceColor:'#30372c',borderColor:'#626b60',accentColor:'#d6ee9f',accentTextColor:'#252d1c',textColor:'#f4f7ef',descriptionColor:'#e0e7d6',mutedColor:'#b2be9f',avatarBackground:'#77a998',avatarBorderColor:'#879875',shadowColor:'#8ca875',stampColor:'#d6ee9f'},
   sticker:{background1:'#ffffff',background2:'#ffffff',surfaceColor:'#ffffff',borderColor:'#29342e',accentColor:'#e7f8c3',accentTextColor:'#253222',textColor:'#253222',descriptionColor:'#303931',mutedColor:'#51684f',avatarBackground:'#77a998',avatarBorderColor:'#ffffff',shadowColor:'#29342e',stampColor:'#d64841'},

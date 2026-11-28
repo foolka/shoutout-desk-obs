@@ -28,11 +28,15 @@
     constructor(root){
       this.root=root;this.space=document.createElement('div');this.space.className='badge-space';
       this.card=document.createElement('div');this.card.className='shoutout-badge';this.card.hidden=true;
-      this.avatar=document.createElement('div');this.avatar.className='badge-avatar';this.fallback=document.createElement('span');this.image=document.createElement('img');this.image.alt='';this.image.referrerPolicy='no-referrer';
+      this.avatar=document.createElement('div');this.avatar.className='badge-avatar';this.fallback=document.createElement('span');this.image=document.createElement('img');this.image.className='badge-avatar-image';this.image.alt='';this.image.referrerPolicy='no-referrer';
       this.image.onerror=()=>{this.image.hidden=true;};this.image.onload=()=>{this.image.hidden=false;};this.avatar.append(this.fallback,this.image);
       this.header=document.createElement('div');this.header.className='badge-header';this.headerLeft=document.createElement('span');this.headerLeft.className='badge-header-label';this.headerRight=document.createElement('span');this.headerRight.className='badge-header-meta';this.header.append(this.headerLeft,this.headerRight);
       const copy=document.createElement('div');copy.className='badge-copy';this.name=document.createElement('div');this.name.className='badge-name';this.description=document.createElement('div');this.description.className='badge-description';this.handle=document.createElement('div');this.handle.className='badge-handle';copy.append(this.name,this.handle,this.description);
       this.nameText=document.createElement('span');this.nameText.className='badge-name-text';this.name.append(this.nameText);
+      this.game=document.createElement('div');this.game.className='badge-game';this.game.hidden=true;
+      this.viewers=document.createElement('div');this.viewers.className='badge-viewers';this.viewers.hidden=true;
+      this.details=document.createElement('div');this.details.className='badge-details';
+      this.details.append(this.game,this.viewers,this.description);copy.append(this.details);
       this.footer=document.createElement('div');this.footer.className='badge-footer';this.footer.textContent='СВОИ ЛЮДИ';
       this.card.append(this.header,this.avatar,copy,this.footer);this.space.append(this.card);root.replaceChildren(this.space);
       this.customFrame=document.createElement('iframe');this.customFrame.className='badge-custom-frame';this.customFrame.title='Свой бейджик';this.customFrame.setAttribute('sandbox','');this.customFrame.setAttribute('referrerpolicy','no-referrer');this.customFrame.setAttribute('aria-hidden','true');this.customFrame.tabIndex=-1;this.customFrame.hidden=true;this.card.append(this.customFrame);
@@ -42,7 +46,7 @@
     resize(){const {width,height}=BadgeView.dimensions,scale=Math.min(this.root.clientWidth/width,this.root.clientHeight/height);this.space.style.transform=`scale(${scale})`;this.space.style.left=(this.root.clientWidth-width*scale)/2+'px';this.space.style.top=(this.root.clientHeight-height*scale)/2+'px';}
     render(data){
       this.stop();const s={stampEnabled:true,stampText:'СТРИМЕР',stampPosition:'top-right',stampAngle:-14,stampColor:'#ed3d4d',stampSize:164,stampFontSize:24,width:420,backgroundOpacity:100,shadowOpacity:100,shadowBlur:0,shadowOffset:8,borderStyle:'solid',avatarShape:'theme',avatarBorderScale:100,fontWeight:750,descriptionWeight:400,showHeader:true,showHandle:true,showFooter:true,headerText:'',footerText:'',stampOffsetX:0,stampOffsetY:0,stampOpacity:100,...data.style};
-      const design=['air','pass','sticker','terminal','ticket','frame','custom'].includes(s.design)?s.design:'air',p=s.palettes?.[design]||s;
+      const design=['air','pass','sticker','terminal','ticket','frame','mint','custom'].includes(s.design)?s.design:'air',p=s.palettes?.[design]||s;
       this.card.dataset.design=design;
       if(design==='custom'){
         this.customFrame.hidden=false;CustomBadge.render(this.customFrame,{...data,style:s});
@@ -60,7 +64,12 @@
       this.headerRight.textContent=design==='pass'?'ALL ACCESS':design==='ticket'?'LIVE':'';
       this.footer.textContent=s.footerText||({terminal:'● ONLINE',ticket:'СПАСИБО, ЧТО ВЫ С НАМИ',frame:'РЕКОМЕНДУЕМ К ЗНАКОМСТВУ'}[design]||'СВОИ ЛЮДИ');
       this.handle.textContent='twitch.tv/'+String(data.login||'streamer');
+      this.game.textContent=data.game?'Последняя игра: '+String(data.game):'';
+      this.game.hidden=!data.game||(data.kind!=='raid'&&design!=='mint');
+      this.viewers.textContent='Рейд: '+Number(data.viewers||0).toLocaleString('ru-RU')+' зрителей';
+      this.viewers.hidden=data.kind!=='raid'||!data.viewers;
       this.nameText.textContent=data.name||data.login;this.description.textContent=String(data.description||'').trim();this.fallback.textContent=(data.name||data.login||'?').slice(0,1).toUpperCase();
+      this.details.hidden=this.game.hidden&&this.viewers.hidden&&!this.description.textContent;
       this.image.hidden=true;const url=data.avatar||'';if(url&&this.image.getAttribute('src')!==url)this.image.src=url;else if(url&&this.image.complete&&this.image.naturalWidth)this.image.hidden=false;else if(!url)this.image.removeAttribute('src');
       this.card.hidden=false;this.resize();
       this.stampText.textContent=s.stampText;this.stampSlot.hidden=!s.stampEnabled||!s.stampText.trim();

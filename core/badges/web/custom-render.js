@@ -18,6 +18,8 @@
 			login, name, avatar: String(data.avatar || '').startsWith('data:') ? safeImage(data.avatar) : '',
 			initial: Array.from(name)[0]?.toUpperCase() || '?',
 			description: String(data.description || '').trim(),
+			game: String(data.game || '').trim(),
+			viewers: data.kind === 'raid' && data.viewers ? String(data.viewers) : '',
 			url: 'https://www.twitch.tv/' + encodeURIComponent(login),
 			stamp: style.stampEnabled ? String(style.stampText || '') : ''
 		};

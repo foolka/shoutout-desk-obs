@@ -43,6 +43,51 @@ public class CPHInline
                     bool live = ((JArray)streams["data"]).Count > 0;
                     if (op == "status")
                         reply = new JObject { ["status"] = "ok", ["live"] = live, ["account"] = broadcasterId, ["channel"] = broadcaster.UserLogin };
+                    else if ((op == "showcase-profile" || op == "showcase-clips" || op == "showcase-no-clips" || op == "showcase-clip-dispatched" || op == "showcase-clip-error") && account == broadcasterId && Regex.IsMatch(login ?? "", "^[a-z0-9_]{1,25}$"))
+                    {
+                        if (op == "showcase-no-clips" || op == "showcase-clip-dispatched" || op == "showcase-clip-error")
+                        {
+                            int rank, days;
+                            CPH.TryGetArg("sd_rank", out rank); CPH.TryGetArg("sd_days", out days);
+                            string title; CPH.TryGetArg("sd_title", out title);
+                            string missing = !string.IsNullOrWhiteSpace(title) ? "У @" + login + " нет доступного клипа с таким названием." : rank > 0 && rank <= 10000 ? "У @" + login + " нет доступного клипа №" + rank + (days > 0 && days <= 36500 ? " за " + days + " дн." : " за всё время.") : "У @" + login + " нет доступных клипов для показа.";
+                            CPH.SendMessage(op == "showcase-clip-dispatched" ? "Клип @" + login + " запущен." : op == "showcase-clip-error" ? "Не удалось подготовить или воспроизвести клип @" + login + "." : missing);
+                            reply = new JObject { ["status"] = "ok" };
+                        }
+                        else
+                        {
+                            var users = (JArray)Get(client, "users?login=" + Uri.EscapeDataString(login))["data"];
+                            if (users.Count == 0) reply = new JObject { ["status"] = "failed", ["detail"] = "Канал Twitch не найден." };
+                            else if (op == "showcase-profile")
+                            {
+                                var channels = (JArray)Get(client, "channels?broadcaster_id=" + (string)users[0]["id"])["data"];
+                                reply = new JObject { ["status"] = "ok", ["profile"] = new JObject { ["displayName"] = users[0]["display_name"], ["avatarUrl"] = users[0]["profile_image_url"], ["game"] = channels.Count > 0 ? channels[0]["game_name"] : "" } };
+                            }
+                            else
+                            {
+                                bool recent; int limit; long start, finish; string after;
+                                CPH.TryGetArg("sd_recent", out recent);
+                                CPH.TryGetArg("sd_limit", out limit); CPH.TryGetArg("sd_after", out after);
+                                CPH.TryGetArg("sd_start", out start); CPH.TryGetArg("sd_end", out finish);
+                                if (limit == 0) limit = 10;
+                                if (limit < 1 || limit > 100 || (after != null && after.Length > 2000)) throw new Exception("Invalid clip page");
+                                string query = "clips?first=" + limit + "&broadcaster_id=" + (string)users[0]["id"];
+                                if (!string.IsNullOrEmpty(after)) query += "&after=" + Uri.EscapeDataString(after);
+                                if (start != 0 || finish != 0)
+                                {
+                                    if (start < 1293840000000L || finish <= start) throw new Exception("Invalid clip dates");
+                                    query += "&started_at=" + Uri.EscapeDataString(DateTimeOffset.FromUnixTimeMilliseconds(start).ToString("o")) + "&ended_at=" + Uri.EscapeDataString(DateTimeOffset.FromUnixTimeMilliseconds(finish).ToString("o"));
+                                }
+                                else if (recent)
+                                {
+                                    var end = DateTime.UtcNow;
+                                    query += "&started_at=" + Uri.EscapeDataString(end.AddDays(-60).ToString("o")) + "&ended_at=" + Uri.EscapeDataString(end.ToString("o"));
+                                }
+                                var page = Get(client, query);
+                                reply = new JObject { ["status"] = "ok", ["clips"] = page["data"], ["cursor"] = page["pagination"]?["cursor"] ?? "", ["catalogVersion"] = 1 };
+                            }
+                        }
+                    }
                     else if (op == "profile" && Regex.IsMatch(login ?? "", "^[a-z0-9_]{1,25}$"))
                     {
                         var users = (JArray)Get(client, "users?login=" + Uri.EscapeDataString(login))["data"];
