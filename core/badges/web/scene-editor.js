@@ -41,9 +41,10 @@
 		color.addEventListener('input',()=>{config.clipBorderColor=color.value;mark();paint();});
 		colorLabel.append(color);$('scene-fields').append(colorLabel);controls.set('clipBorderColor',color);
 		$('scene-command').value=config.command;$('scene-allowed').value=config.allowed.join(', ');$('scene-auto-raid').checked=config.autoRaid;
+		$('scene-blocked-words').value=config.blockedTitleWords.join('\n');
 		$('scene-command').addEventListener('input',commandReference);commandReference();
 		for(const button of document.querySelectorAll('.js-command-copy'))button.onclick=()=>void copyCustom(button.closest('[data-command-suffix]').querySelector('.b-scene-editor__command').textContent);
-		for(const id of ['scene-command','scene-allowed','scene-auto-raid'])$(id).addEventListener('input',mark);
+		for(const id of ['scene-command','scene-allowed','scene-auto-raid','scene-blocked-words'])$(id).addEventListener('input',mark);
 		new ResizeObserver(paint).observe(viewport);paint();
 		$('scene-status').textContent=data.showcase.status||'';
 		setInterval(async()=>{try{const value=await api('showcase');if(!changed)$('scene-status').textContent=value.status||'';}catch{}},5000);
@@ -53,6 +54,8 @@
 		const field=[...controls.values()].find(input=>!input.validity.valid);
 		if(field)return {field,message:'Проверьте выделенное поле: '+field.validationMessage};
 		if(!/^![\p{L}\p{N}_-]{1,30}$/u.test($('scene-command').value.trim()))return {field:$('scene-command'),message:'Команда: ! и до 30 букв или цифр, без пробелов.'};
+		const words=$('scene-blocked-words').value.split(/\r?\n/u).map(word=>word.trim()).filter(Boolean);
+		if(words.length>100||words.some(word=>word.length>80))return {field:$('scene-blocked-words'),message:'ЧС названий: до 100 строк, каждая до 80 символов.'};
 		return null;
 	}
 	async function save(){
@@ -61,9 +64,9 @@
 		const invalid=validate();if(invalid){EditorGuard.invalidField(invalid.field,invalid.message);throw Error(invalid.message);}
 		const button=$('scene-save'),savedRevision=revision;button.disabled=true;saving=true;
 		try{
-			const next={clipRadius:config.clipRadius,clipBorderWidth:config.clipBorderWidth,clipBorderColor:config.clipBorderColor,command:$('scene-command').value.trim(),allowed:$('scene-allowed').value.split(/[,;\s]+/).filter(Boolean),autoRaid:$('scene-auto-raid').checked};
+			const next={clipRadius:config.clipRadius,clipBorderWidth:config.clipBorderWidth,clipBorderColor:config.clipBorderColor,command:$('scene-command').value.trim(),allowed:$('scene-allowed').value.split(/[,;\s]+/).filter(Boolean),autoRaid:$('scene-auto-raid').checked,blockedTitleWords:$('scene-blocked-words').value.split(/\r?\n/u).map(word=>word.trim()).filter(Boolean)};
 			const result=await api('showcase',{account,baseRevision,config:next});baseRevision=result.revision;changed=revision!==savedRevision;
-			if(!changed){config=result.config;$('scene-command').value=config.command;commandReference();paint();}
+			if(!changed){config=result.config;$('scene-command').value=config.command;$('scene-blocked-words').value=config.blockedTitleWords.join('\n');commandReference();paint();}
 			$('scene-status').textContent=changed?'Есть изменения':'Сохранено';EditorGuard.refresh();
 		}finally{button.disabled=false;saving=false;}
 	}

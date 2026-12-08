@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 - 2026-12-07 (local)
+
+- Clips can now skip unwanted words in their titles. Open Badges → Clips in OBS to edit the list; “стрик” and “серия” are included by default. Clear the list to turn filtering off.
+- Matching ignores letter case and includes parts of words. The filter applies to tests, raids, commands and exact clip requests, including clips waiting to play. Existing styles, history and OBS links are preserved.
+- Update DOMPurify and WebSocket dependencies with security fixes.
+
 ## 0.8.0 - 2026-11-28 (local)
 
 - Add an explicitly migrated shared local profile for desktop and OBS: one authoritative database supplies people, history and badge/clip styles. Preserve both originals, OAuth and separate OBS source URLs. Never merge obsolete secondary history over the selected source.

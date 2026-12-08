@@ -139,6 +139,18 @@
 	overflow-wrap: anywhere;
 }
 
+.b-scene-editor__blocklist {
+	margin: 0 0 18px;
+	min-width: 0;
+}
+
+.b-scene-editor__blocklist-input {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 90px;
+	resize: vertical;
+}
+
 .b-scene-editor__action:active,
 .b-scene-editor__action:focus-visible {
 	outline: 2px solid #398f79;

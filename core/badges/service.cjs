@@ -127,7 +127,7 @@ class Badges {
       this.clipCurrent=null;
     }
   }
-  allowed(item){return item.account===this.account()&&(item.kind||this.member(item.login,item.account))&&(item.test||(this.config().enabled&&this.rule(item.login).enabled));}
+  allowed(item){return item.account===this.account()&&(item.kind||this.member(item.login,item.account))&&(item.test||(this.config().enabled&&this.rule(item.login).enabled))&&(!item.clip||!this.showcaseController||this.showcaseController.clipAllowed(item.clip));}
   frame(channel='badge',client=''){
     const now=this.now();
     const queue=channel==='clip'?'clipQueue':'queue',current=channel==='clip'?'clipCurrent':'current';

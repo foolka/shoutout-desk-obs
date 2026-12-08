@@ -36,6 +36,16 @@
 			<label>Разрешённые ники, через запятую<input id="scene-allowed" spellcheck="false"></label>
 			<label class="toggle"><input id="scene-auto-raid" type="checkbox"><span>Клип автоматически при рейде</span></label>
 		</div>
+		<label class="b-scene-editor__blocklist" for="scene-blocked-words">
+			ЧС слов в названии клипа, по одному на строку
+				<textarea
+					class="b-scene-editor__blocklist-input"
+					id="scene-blocked-words"
+					rows="4"
+					maxlength="8099"
+					spellcheck="false"
+				></textarea>
+		</label>
 		<div class="b-scene-editor__heading">
 			<div id="scene-status" class="b-scene-editor__status" role="status"></div>
 			<button id="scene-stop" class="b-scene-editor__action" type="button"><i data-lucide="square"></i><span>Остановить показ</span></button>

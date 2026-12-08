@@ -1,6 +1,6 @@
 {
   "name": "shoutout-desk-obs",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "description": "Local Twitch auto-shoutouts in an OBS Studio dock",
   "license": "GPL-2.0-or-later",
@@ -24,7 +24,7 @@
     "@twurple/api": "8.2.0",
     "@twurple/auth": "8.2.0",
     "@twurple/eventsub-ws": "8.2.0",
-    "dompurify": "3.4.17"
+    "dompurify": "3.5.1"
   },
   "devDependencies": {
     "lucide-static": "0.468.0",

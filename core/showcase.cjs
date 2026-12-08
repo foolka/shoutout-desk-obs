@@ -3,7 +3,8 @@ const {revision,editShared}=require('./shared-profile.cjs');
 const {chatUser}=require('./engine.cjs');
 const {selection,titleKey,recentClipWindow,ClipCatalog}=require('./clip-selection.cjs');
 const {resolveClip}=require('./clip-media.cjs');
-const DEFAULTS=Object.freeze({command:'!srs',allowed:[],autoRaid:false,badgeX:60,badgeY:260,badgeSize:560,clipX:660,clipY:220,clipWidth:1120,clipRadius:24,clipBorderWidth:4,clipBorderColor:'#80d8c0'});
+const {DEFAULT_BLOCKED_WORDS,blockedWords,blockedTitle}=require('./clip-title-filter.cjs');
+const DEFAULTS=Object.freeze({command:'!srs',allowed:[],autoRaid:false,blockedTitleWords:DEFAULT_BLOCKED_WORDS,badgeX:60,badgeY:260,badgeSize:560,clipX:660,clipY:220,clipWidth:1120,clipRadius:24,clipBorderWidth:4,clipBorderColor:'#80d8c0'});
 
 // Validate the independent scene settings without rewriting badge themes.
 function settings(value={}) {
@@ -12,6 +13,7 @@ function settings(value={}) {
 	result.command=result.command.toLowerCase();
 	if(!Array.isArray(result.allowed)||result.allowed.length>100)throw Error('До 100 разрешённых ников.');
 	result.allowed=[...new Set(result.allowed.map(normalizeLogin))];
+	result.blockedTitleWords=blockedWords(result.blockedTitleWords);
 	if(typeof result.autoRaid!=='boolean')throw Error('Некорректный переключатель рейдов.');
 	if(typeof result.clipBorderColor!=='string'||!/^#[a-f0-9]{6}$/i.test(result.clipBorderColor))throw Error('Некорректный цвет рамки клипа.');
 	for(const [key,min,max] of [['badgeSize',56,1008],['clipWidth',534,1920],['clipRadius',0,160],['clipBorderWidth',0,24],['badgeX',0,1920],['badgeY',0,1080],['clipX',0,1920],['clipY',0,1080]]) {
@@ -25,9 +27,9 @@ function settings(value={}) {
 }
 
 // API embed URLs are never trusted or passed to the native player.
-function clipList(rows,limit=10) {
+function clipList(rows,limit=10,words=[]) {
 	if(!Array.isArray(rows))throw Error('Twitch не вернул список клипов.');
-	return rows.filter(row=>/^[a-zA-Z0-9_-]{1,200}$/.test(row.id||'')&&Number.isFinite(row.duration)&&row.duration>0&&row.duration<=600)
+	return rows.filter(row=>/^[a-zA-Z0-9_-]{1,200}$/.test(row.id||'')&&Number.isFinite(row.duration)&&row.duration>0&&row.duration<=600&&!blockedTitle(row.title,words))
 		.sort((a,b)=>(Number(b.view_count)||0)-(Number(a.view_count)||0)).slice(0,limit)
 		.map(row=>({id:row.id,title:String(row.title||'').slice(0,200),duration:row.duration}));
 }
@@ -39,6 +41,8 @@ class Showcase {
 		this.catalog=new ClipCatalog({call,now});this.mediaJobs=new Map();
 	}
 	config(){return settings(this.store.meta('showcase:config:'+this.account().id,{}));}
+	// Consult shared settings again at queue dispatch, including changes made in the other app.
+	clipAllowed(clip){return !blockedTitle(clip?.title,this.config().blockedTitleWords);}
 	view(){return {config:this.config(),revision:revision(this.store,'showcase:config:'+this.account().id),status:this.status};}
 	save(body){
 		if(body.account!==this.account().id)throw Error('Канал изменился. Откройте настройки заново.');
@@ -71,6 +75,7 @@ class Showcase {
 	}
 	// Resolve at playback time, not when a clip joins the queue; signed URLs are temporary.
 	media(event){
+		if(!this.clipAllowed(event.clip))return Promise.reject(Error('Название клипа исключено фильтром.'));
 		if(!this.mediaJobs.has(event.id)){
 			this.mediaJobs.clear();this.mediaJobs.set(event.id,this.resolveMedia(event.clip.id));
 		}
@@ -151,13 +156,13 @@ class Showcase {
 					if(choice.mode!=='default'){
 						const rows=await this.catalog.load(login,account,choice.mode==='title'?{mode:'all'}:choice,current);if(!current())return;
 						const matched=choice.mode==='title'?rows.filter(row=>titleKey(row.title)===titleKey(choice.title)):rows;
-						candidates=clipList(choice.mode==='top'?(rows[choice.rank-1]?[rows[choice.rank-1]]:[]):matched,Infinity);
+						candidates=clipList(choice.mode==='top'?(rows[choice.rank-1]?[rows[choice.rank-1]]:[]):matched,Infinity,this.config().blockedTitleWords);
 					}else{
 					let response=await this.call('showcase-clips',{login,account,recent:true,...recentClipWindow(this.now())});
 					if(!current())return;
 					if(response?.status!=='ok')throw Error(response?.detail||'Не удалось получить клипы Twitch.');
-					candidates=clipList(response.clips);
-					if(!candidates.length){response=await this.call('showcase-clips',{login,account,recent:false});if(!current())return;if(response?.status!=='ok')throw Error(response?.detail||'Не удалось получить клипы Twitch.');candidates=clipList(response.clips);}
+					candidates=clipList(response.clips,10,this.config().blockedTitleWords);
+					if(!candidates.length){response=await this.call('showcase-clips',{login,account,recent:false});if(!current())return;if(response?.status!=='ok')throw Error(response?.detail||'Не удалось получить клипы Twitch.');candidates=clipList(response.clips,10,this.config().blockedTitleWords);}
 					}
 					this.status='';
 					if(candidates.length){
