@@ -1,4 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {Store}=require('../core/store.cjs'),{Badges}=require('../core/badges/service.cjs');
 const {Showcase}=require('../core/showcase.cjs');
 const {selection,titleKey}=require('../core/clip-selection.cjs');
@@ -6,9 +7,12 @@ const {showcaseCall}=require('../core/showcase-twitch.cjs');
 const client='00000000-0000-4000-8000-000000000001',flush=()=>new Promise(setImmediate);
 
 // Retain the real queue, permission checks, history and parser with mock Twitch pages.
-function fixture(t,count=6){
+function fixture(t,count=6,file=':memory:',scope=''){
 	let now=Date.UTC(2026,10,28,12),account={id:'123',login:'owner'};
-	const store=new Store(':memory:');store.rememberAccount('123','owner');store.add('friend');
+	const store=new Store(file,Date.now,{scope});
+	if(scope)assert.ok(store.runtime.claim());
+	store.rememberAccount('123','owner');
+	if(!store.people('123').length)store.add('friend');
 	const badges=new Badges({store,account:()=>account.id,now:()=>now,port:0}),calls=[];
 	const rows=Array.from({length:count},(_,i)=>({id:'Clip'+i,title:'Full title '+i,duration:20,view_count:100-i}));
 	const call=async(op,args)=>{calls.push([op,args]);return op==='showcase-profile'?{status:'ok',profile:{}}:op==='showcase-clips'?{status:'ok',catalogVersion:1,clips:rows}:{status:'ok'};};
@@ -16,8 +20,18 @@ function fixture(t,count=6){
 	const showcase=badges.showcaseController=new Showcase(options);
 	const claim=()=>{badges.observe(client,badges.build,'obs-browser','clip');return badges.frame('clip',client).event;};
 	const message=(text,id='msg'+now)=>showcase.message({id,text,user:{id:'123',login:'owner'},broadcaster:{id:'123'}});
-	t.after(()=>{badges.close();store.close();});
-	return {store,badges,showcase,options,calls,rows,claim,message,advance:()=>now+=6000,change:()=>account={id:'456',login:'another'}};
+	const close=()=>{if(store.db.isOpen){badges.close();store.close();}};
+	t.after(close);
+	return {store,badges,showcase,options,calls,rows,claim,message,close,advance:()=>now+=6000,change:()=>account={id:'456',login:'another'}};
+}
+
+// Only a real OBS playback acknowledgement should advance the durable rotation.
+async function play(f,login='friend',choice={mode:'default'}){
+	await f.showcase.show(login,{kind:'command',clips:true,choice});
+	const event=f.claim();
+	assert.ok(event?.clip);
+	f.badges.playback(event,'playing');f.badges.playback(event,'ended');await flush();
+	return event.clip.id;
 }
 
 test('full titles preserve punctuation, brackets and Unicode, with case/space tolerance only',()=>{
@@ -61,13 +75,76 @@ test('random playback excludes the previous five started clips and persists a bo
 		assert.ok(!shown.slice(-5).includes(event.clip.id));shown.push(event.clip.id);
 		f.badges.playback(event,'playing');f.badges.playback(event,'ended');await flush();
 	}
-	assert.deepEqual(f.showcase.recentClips(),shown.slice(-5));
-	const restarted=new Showcase(f.options);assert.deepEqual(restarted.recentClips(),shown.slice(-5));
-	f.change();assert.deepEqual(restarted.recentClips(),[]);
+	assert.deepEqual(f.showcase.recentClips('friend'),shown.slice(-5));
+	const restarted=new Showcase(f.options);assert.deepEqual(restarted.recentClips('friend'),shown.slice(-5));
+	f.change();assert.deepEqual(restarted.recentClips('friend'),[]);
+});
+
+test('separate streamer histories survive interleaved channels, database close and OBS/desktop handoffs',async t=>{
+	const root=fs.mkdtempSync(path.join(os.tmpdir(),'shoutout-rotation-'));
+	const file=path.join(root,'shared.sqlite');
+	try{
+		for(let i=0;i<7;i++){
+			const f=fixture(t,6,file,i%2?'obs':'desktop');
+			try{
+				assert.equal(await play(f,'friend',i%2?selection('-all'):selection()),'Clip'+i%6);
+				for(let j=0;j<6;j++){
+					f.rows[0].id='Other'+j+'_'+i;
+					assert.equal(await play(f,'other'+j),f.rows[0].id);
+				}
+				assert.equal(f.showcase.recentClips('@FRIEND').at(-1),'Clip'+i%6);
+			}finally{f.close();}
+		}
+	}finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test('previous global IDs still protect the first draw; unrelated queues cannot evict this streamer',async t=>{
+	const f=fixture(t);
+	f.store.setMeta('showcase:recent-clips:123',['Unknown','Clip0']);
+	assert.equal(await play(f),'Clip1');
+	assert.deepEqual(f.showcase.recentClips('friend'),['Clip1']);
+	for(let i=0;i<6;i++){
+		f.rows[0].id='Other'+i;
+		await f.showcase.show('other',{kind:'command',clips:true});
+	}
+	f.rows[0].id='Clip0';
+	await f.showcase.show('friend',{kind:'raid',clips:true});
+	assert.equal(f.badges.clipQueue.at(-1).clip.id,'Clip2');
+	f.showcase.reset();
+	assert.deepEqual(f.showcase.recentClips('friend'),['Clip1']);
+});
+
+test('exhausted recent results use older eligible clips, never a blocked title or a duplicate',async t=>{
+	const f=fixture(t,4);
+	f.showcase.call=async(op,args)=>op!=='showcase-clips'?f.options.call(op,args):{
+		status:'ok',clips:args.recent?f.rows.slice(0,1):[...f.rows,{id:'Blocked',duration:10,title:'Стрик'}]
+	};
+	for(let i=0;i<9;i++)assert.equal(await play(f),'Clip'+i%4);
+});
+
+test('failure of the optional archive lookup still rotates recent clips; failed playback is not saved',async t=>{
+	const f=fixture(t,2);
+	f.showcase.call=async(op,args)=>{
+		if(op==='showcase-clips'&&!args.recent)throw Error('Archive unavailable');
+		return f.options.call(op,args);
+	};
+	await f.showcase.show('friend',{kind:'command',clips:true});
+	f.badges.playback(f.claim(),'error');await flush();
+	assert.deepEqual(f.showcase.recentClips('friend'),[]);
+	for(let i=0;i<4;i++)assert.equal(await play(f),'Clip'+i%2);
+});
+
+test('explicit replays remain exact and do not displace other distinct clips',async t=>{
+	const f=fixture(t);
+	for(let i=0;i<5;i++)assert.equal(await play(f),'Clip'+i);
+	assert.equal(await play(f,'friend',selection('-top1')),'Clip0');
+	assert.equal(await play(f,'friend',selection('[Full title 0]')),'Clip0');
+	assert.deepEqual(f.showcase.recentClips('friend'),['Clip1','Clip2','Clip3','Clip4','Clip0']);
+	assert.equal(await play(f),'Clip5');
 });
 
 test('small pools cycle through the least recently shown clip rather than repeating the latest',async t=>{
-	for(const size of [1,2,3,5]){
+	for(const size of [1,2,3,4,5]){
 		const f=fixture(t,size),shown=[];
 		for(let i=0;i<size*3;i++){
 			await f.showcase.show('friend',{kind:'command',clips:true});const event=f.claim();shown.push(event.clip.id);
@@ -83,7 +160,7 @@ test('queued clips reserve the recent window but cancelled preparations do not p
 		await f.showcase.show('friend',{kind:'command',clips:true});const id=f.badges.clipQueue.at(-1).clip.id;
 		assert.ok(!ids.slice(-5).includes(id));ids.push(id);
 	}
-	assert.deepEqual(f.showcase.recentClips(),[]);f.showcase.reset();assert.deepEqual(f.showcase.recentClips(),[]);
+	assert.deepEqual(f.showcase.recentClips('friend'),[]);f.showcase.reset();assert.deepEqual(f.showcase.recentClips('friend'),[]);
 });
 
 test('exact title searches all-time catalog and chooses the most-viewed full match',async t=>{

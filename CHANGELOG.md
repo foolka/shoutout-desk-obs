@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.3 - 2026-12-17 (local)
+
+- Fixed custom HTML/CSS badges going blank in OBS on consecutive appearances. Existing designs and source URLs need no changes.
+- Late avatar downloads no longer affect a newer badge.
+
+## 0.8.2 - 2026-12-17 (local)
+
+- Random clips now remember the last five different clips for each streamer across restarts. Other streamers no longer push them out of the list.
+- When recent clips would repeat, the all-time top ten is checked first. Exact title and rank requests are unchanged. No setup is needed.
+
 ## 0.8.1 - 2026-12-07 (local)
 
 - Clips can now skip unwanted words in their titles. Open Badges → Clips in OBS to edit the list; “стрик” and “серия” are included by default. Clear the list to turn filtering off.

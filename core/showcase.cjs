@@ -34,6 +34,19 @@ function clipList(rows,limit=10,words=[]) {
 		.map(row=>({id:row.id,title:String(row.title||'').slice(0,200),duration:row.duration}));
 }
 
+const HISTORY_SIZE=5;
+
+// Replaying an explicit request moves it to the end without evicting a different clip.
+function lastDistinct(ids){
+	return [...new Set(ids.slice().reverse())].slice(0,HISTORY_SIZE).reverse();
+}
+
+// Old versions stored only the last few IDs for the whole signed-in channel.
+function savedIds(store,key){
+	const ids=store.meta(key,[]);
+	return Array.isArray(ids)?lastDistinct(ids.filter(id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,200}$/.test(id))):[];
+}
+
 class Showcase {
 	constructor({store,badges,account,call,now=Date.now,random=Math.random,resolveMedia=resolveClip}) {
 		Object.assign(this,{store,badges,account,call,now,random,resolveMedia});
@@ -60,15 +73,27 @@ class Showcase {
 		return result;
 	}
 	reset(){this.epoch++;this.status='';this.catalog.clear();this.mediaJobs.clear();this.badges.cancelShowcase();}
-	// Persist only clips actually started by OBS, scoped to the signed-in channel.
-	recentClips(account=this.account().id){
-		const saved=this.store.meta('showcase:recent-clips:'+account,[]);
-		return Array.isArray(saved)?saved.filter(id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,200}$/.test(id)).slice(-5):[];
+	// Both app and plugin use the same owner + streamer key in the shared profile.
+	recentClips(login,account=this.account().id){
+		return savedIds(this.store,'showcase:recent-clips:'+account+':'+normalizeLogin(login));
 	}
-	// Include queued reservations; with a small pool reuse the least recent candidate.
-	randomClip(candidates,account){
-		const scheduled=[this.badges.clipCurrent,...this.badges.clipQueue].filter(event=>event?.account===account&&event.clip&&!(event===this.badges.clipCurrent&&event.started));
-		const recent=[...this.recentClips(account),...scheduled.map(event=>event.clip.id)].slice(-5);
+	// Legacy IDs can still prevent a repeat, but never copy them into another streamer's record.
+	recentWindow(login,account){
+		const played=this.recentClips(login,account);
+		const legacy=played.length<HISTORY_SIZE?savedIds(this.store,'showcase:recent-clips:'+account):[];
+		const scheduled=[this.badges.clipCurrent,...this.badges.clipQueue].filter(event=>
+			event?.account===account&&event.login===login&&event.clip&&!event.started);
+		return lastDistinct([...legacy,...played,...scheduled.map(event=>event.clip.id)]);
+	}
+	// Filter before taking the top ten so blocked titles do not crowd out alternatives.
+	async topClips(login,account,recent){
+		const period=recent?recentClipWindow(this.now()):{};
+		const response=await this.call('showcase-clips',{login,account,recent,limit:100,...period});
+		if(response?.status!=='ok')throw Error(response?.detail||'Не удалось получить клипы Twitch.');
+		return clipList(response.clips,10,this.config().blockedTitleWords);
+	}
+	// With a small pool reuse the least recent candidate.
+	randomClip(candidates,recent){
 		const oldest=candidates.reduce((score,item)=>Math.min(score,recent.lastIndexOf(item.id)),Infinity);
 		const pool=candidates.filter(item=>recent.lastIndexOf(item.id)===oldest);
 		return pool[Math.min(pool.length-1,Math.floor(this.random()*pool.length))];
@@ -86,7 +111,9 @@ class Showcase {
 		const epoch=this.epoch;
 		if(event.account!==this.account().id||this.badges.clipCurrent?.id!==event.id)return;
 		try{
-			this.store.setMeta('showcase:recent-clips:'+event.account,[...this.recentClips(event.account),event.clip.id].slice(-5));
+			const login=normalizeLogin(event.login);
+			const ids=lastDistinct([...this.recentClips(login,event.account),event.clip.id]);
+			this.store.setMeta('showcase:recent-clips:'+event.account+':'+login,ids);
 			const result=await this.call('showcase-clip-dispatched',{login:event.login,account:event.account});
 			if(result?.status!=='ok')throw Error(result?.detail||'Не удалось отправить сообщение о клипе.');
 		}catch(error){
@@ -158,15 +185,24 @@ class Showcase {
 						const matched=choice.mode==='title'?rows.filter(row=>titleKey(row.title)===titleKey(choice.title)):rows;
 						candidates=clipList(choice.mode==='top'?(rows[choice.rank-1]?[rows[choice.rank-1]]:[]):matched,Infinity,this.config().blockedTitleWords);
 					}else{
-					let response=await this.call('showcase-clips',{login,account,recent:true,...recentClipWindow(this.now())});
-					if(!current())return;
-					if(response?.status!=='ok')throw Error(response?.detail||'Не удалось получить клипы Twitch.');
-					candidates=clipList(response.clips,10,this.config().blockedTitleWords);
-					if(!candidates.length){response=await this.call('showcase-clips',{login,account,recent:false});if(!current())return;if(response?.status!=='ok')throw Error(response?.detail||'Не удалось получить клипы Twitch.');candidates=clipList(response.clips,10,this.config().blockedTitleWords);}
+						candidates=await this.topClips(login,account,true);
+						if(!current())return;
+						const recent=this.recentWindow(login,account);
+						if(candidates.every(clip=>recent.includes(clip.id))){
+							try{
+								const older=await this.topClips(login,account,false);
+								if(!current())return;
+								const ids=new Set(candidates.map(clip=>clip.id));
+								candidates.push(...older.filter(clip=>!ids.has(clip.id)));
+							}catch(error){
+								if(!current())return;
+								if(!candidates.length)throw error;
+							}
+						}
 					}
 					this.status='';
 					if(candidates.length){
-						clip=choice.mode==='top'||choice.mode==='title'?candidates[0]:this.randomClip(candidates,account);
+						clip=choice.mode==='top'||choice.mode==='title'?candidates[0]:this.randomClip(candidates,this.recentWindow(login,account));
 					}else if(!test){
 						const notice=await this.call('showcase-no-clips',{login,account,...(choice.mode==='top'?{rank:choice.rank,days:choice.days}:choice.mode==='title'?{title:choice.title}:{})});
 						if(notice?.status!=='ok')this.status=notice?.detail||'Нет клипов. Для ответа в чат повторите вход через Twitch.';

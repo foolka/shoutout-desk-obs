@@ -44,11 +44,41 @@ let browser;
 	await overlay.frameLocator('iframe').locator('.my-badge').waitFor();
 	assert.equal(await overlay.locator('meta[name=badge-build]').getAttribute('content'),service.build);
 	assert.equal(await overlay.frameLocator('iframe').locator('h1').textContent(),'FermionaPlay');
+	// OBS can paint a reused srcdoc as transparent, even when the DOM looks correct in Chrome.
+	const first=await overlay.locator('.badge-custom-frame').elementHandle();
+	service.current=null;service.queue=[];
+	await overlay.locator('.badge-custom-frame').waitFor({state:'detached',timeout:3000});
+	await service.test('friend');
+	await overlay.frameLocator('.badge-custom-frame').locator('h1').filter({hasText:'FermionaPlay'}).waitFor({timeout:3000});
+	assert.equal(await first.evaluate(frame=>frame.isConnected),false);
+	assert.equal(await overlay.locator('.badge-custom-frame').count(),1);
+	assert.equal(await overlay.locator('.badge-custom-frame').getAttribute('sandbox'),'');
 	service.current=null;service.queue=[];
 	// Detach polling before direct renderer probes, which are not queue events.
 	await overlay.goto(service.origin+'/editor#'+new URLSearchParams({key:service.adminToken}));
 	await overlay.locator('#custom-html').waitFor();
 	const probe=async data=>overlay.evaluate(value=>{window.probe ||= new BadgeView(document.getElementById('custom-preview'));window.probe.render(value);},data);
+	// A late avatar must never replace a newer badge.
+	const slowUrl='https://static-cdn.jtvnw.net/slow-avatar.png';
+	let release;
+	const gate=new Promise(resolve=>{release=resolve;});
+	await overlay.route(slowUrl,async route=>{
+		await gate;
+		await route.fulfill({contentType:'image/png',headers:{'Access-Control-Allow-Origin':'*'},body:fs.readFileSync(path.join(__dirname,'../tests/fixtures/badge-avatar.png'))});
+	});
+	const slowStyle=style({design:'custom',customHtml:'<div class="who">{{login}}</div><img src="{{avatar}}" data-hide-empty="avatar">',customCss:''});
+	const requested=overlay.waitForRequest(slowUrl);
+	await probe({login:'before',avatar:slowUrl,style:slowStyle});
+	await requested;
+	await probe({login:'after',style:slowStyle});
+	const who=overlay.frameLocator('#custom-preview iframe').locator('.who');
+	await who.filter({hasText:'after'}).waitFor();
+	const completed=overlay.waitForResponse(slowUrl);
+	release();
+	await (await completed).finished();
+	await overlay.waitForTimeout(150);
+	assert.equal(await who.textContent(),'after');
+	assert.equal(await overlay.locator('#custom-preview iframe').count(),1);
 	const hostileName='<img src=x onerror="parent.hacked=1">';
 	const hostileHtml=`<div class="safe">{{name}}</div><div class="empty" data-hide-empty="description">{{description}}</div><img class="avatar" src="{{avatar}}"><script>parent.hacked=1</script><iframe src="https://evil.invalid/frame"></iframe><img src="https://evil.invalid/img" onerror="parent.hacked=1"><a href="https://evil.invalid/link">link</a><form action="https://evil.invalid"><input autofocus></form><meta http-equiv="refresh" content="0;url=https://evil.invalid"><svg onload="parent.hacked=1"></svg><style>@import url('https://evil.invalid/style');.safe{background-image:url('https://evil.invalid/css')}</style>`;
 	const outgoing=[];await overlay.route('https://evil.invalid/**',route=>{outgoing.push(route.request().url());return route.abort();});

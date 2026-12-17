@@ -1,6 +1,5 @@
 (() => {
 	const images = new Map();
-	const revisions = new WeakMap();
 	// Only Twitch avatars and embedded raster images can leave the inert template.
 	function safeImage(value) {
 		if (/^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(value)) return value;
@@ -91,14 +90,29 @@
 		images.set(url, entry);return entry.promise;
 	}
 
-	// Ignore delayed image responses after the editor switches to a different person or design.
-	function render(frame, data) {
-		const revision = (revisions.get(frame) || 0) + 1;revisions.set(frame, revision);
+	// OBS can leave a reused sandbox blank after the previous badge was hidden.
+	function mount(card, data) {
+		const frame = document.createElement('iframe');
+		frame.className = 'badge-custom-frame';
+		frame.title = 'Свой бейджик';
+		frame.setAttribute('sandbox', '');
+		frame.setAttribute('referrerpolicy', 'no-referrer');
+		frame.setAttribute('aria-hidden', 'true');
+		frame.tabIndex = -1;
+		frame.srcdoc = documentFor(data);
+		const previous = card.querySelector('.badge-custom-frame');
+		if (previous) previous.replaceWith(frame);
+		else card.append(frame);
+		return frame;
+	}
+
+	// A late avatar may only update the frame that requested it.
+	function render(card, data) {
 		const avatar = data.avatar || '';
 		const immediate = avatar.startsWith('data:') ? safeImage(avatar) : images.get(avatar)?.value || '';
-		frame.srcdoc = documentFor({...data, avatar: immediate});
+		const frame = mount(card, {...data, avatar: immediate});
 		if (!immediate && avatar) void avatarData(avatar).then(value => {
-			if (value && revisions.get(frame) === revision && !frame.hidden) frame.srcdoc = documentFor({...data, avatar: value});
+			if (value && frame.parentNode === card) mount(card, {...data, avatar: value});
 		});
 	}
 	window.CustomBadge = {documentFor, render};

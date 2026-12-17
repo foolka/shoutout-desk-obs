@@ -88,7 +88,7 @@ test('blocked recent results use all-time fallback; all-blocked pools never loop
 	assert.equal(f.claim(), null);
 	assert.equal(f.calls.filter(([op]) => op === 'showcase-clips').length, 2);
 	assert.equal(f.calls.filter(([op]) => op === 'showcase-no-clips').length, 1);
-	assert.deepEqual(f.showcase.recentClips(), []);
+	assert.deepEqual(f.showcase.recentClips('friend'), []);
 });
 
 test('cleared defaults stay cleared across controllers; cached catalog respects new shared words', async t => {
