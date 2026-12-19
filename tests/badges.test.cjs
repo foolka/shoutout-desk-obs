@@ -8,6 +8,21 @@ function fixture(t){let now=1900000000000,account='123';const store=new Store(':
  const heartbeat=()=>service.observe('00000000-0000-4000-8000-000000000001',service.build,'obs-browser');heartbeat();
  t.after(()=>{service.close();store.close();});return {store,service,advance:ms=>{now+=ms;heartbeat();},now:()=>now,account:id=>{account=id;}};
 }
+test('editor uses channel addition time, not badge edits or last shoutout',t=>{
+	const f=fixture(t),first=f.now();
+	f.advance(1000);
+	f.store.add('carol');
+	f.advance(2000);
+	f.store.observeShoutout('123','alice',f.now());
+	const alice=f.service.view().people.find(p=>p.login==='alice');
+	f.service.save({account:'123',login:'alice',person:{...alice,description:'Updated',addedAt:f.now()}});
+	assert.deepEqual(f.service.view().people.map(p=>[p.login,p.addedAt]),[
+		['carol',first+1000],['alice',first],['bob',first],
+	]);
+	assert.equal(Object.hasOwn(f.service.config().people.alice,'addedAt'),false);
+	f.account('456');
+	assert.deepEqual(f.service.view().people,[]);
+});
 test('badges default on for existing/new people, persist per account without changing people/history/cooldowns',async t=>{
  const f=fixture(t),before=f.store.people('123');f.store.observeShoutout('123','alice',f.now()-5000);const stamp=f.store.last('123','alice');
  assert.equal(f.service.config().enabled,true);assert.equal(f.service.rule('alice').enabled,true);f.store.add('carol');assert.equal(f.service.rule('carol').enabled,true);

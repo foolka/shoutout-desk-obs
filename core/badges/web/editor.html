@@ -85,7 +85,25 @@
 		</details>
 	</section>
   <div class="workspace">
-    <section class="people-section"><h2>Стримеры <span id="count"></span></h2><input id="search" type="search" placeholder="Поиск по нику" aria-label="Поиск по нику"><div id="people"></div><div id="empty" hidden>Список пуст</div></section>
+		<section class="people-section">
+			<h2>Стримеры <span id="count"></span></h2>
+			<input id="search" type="search" placeholder="Поиск по нику" aria-label="Поиск по нику">
+			<span class="select-wrap people-section__sort">
+				<select
+					id="people-sort"
+					aria-label="Сортировка стримеров"
+					title="По дате добавления или нику"
+					aria-controls="people"
+				>
+					<option value="newest">Сначала новые</option>
+					<option value="oldest">Сначала старые</option>
+					<option value="name">По нику</option>
+				</select>
+				<i data-lucide="chevron-down" aria-hidden="true"></i>
+			</span>
+			<div id="people"></div>
+			<div id="empty" hidden>Список пуст</div>
+		</section>
     <section class="settings-section"><div class="settings-heading"><h2 id="selected-name">Общая тема</h2><button id="default-theme" title="Редактировать общую тему"><i data-lucide="palette"></i><span>Общая тема</span></button></div>
       <div id="person-fields" hidden><div class="person-toggles"><label class="toggle"><input id="person-enabled" type="checkbox"><span>Показывать этого стримера</span></label><label class="toggle"><input id="person-custom" type="checkbox"><span>Своя тема</span></label></div><label>Описание<textarea id="description" maxlength="140" rows="2"></textarea></label><div class="description-footer"><span id="description-count">0 / 140</span><button id="test-selected"><i data-lucide="play"></i><span>Тест в OBS</span></button></div></div>
 			<form id="theme-form">

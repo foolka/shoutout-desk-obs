@@ -7,11 +7,54 @@ const {Badges}=require('../core/badges/service.cjs');
 const {Showcase}=require('../core/showcase.cjs');
 const {style,DESIGNS}=require('../core/badges/config.cjs');
 const {resolveMedia,installMedia}=require('./clip-test-media.cjs');
-const store=new Store(':memory:');store.rememberAccount('123','owner');store.add('friend');
+let addedAt=Date.UTC(2026,0,12,10);
+const store=new Store(':memory:',()=>addedAt??Date.now());
+store.rememberAccount('123','owner');
+store.add('zulu_team');
+addedAt+=5000;
+store.add('beta_team');
+store.add('alpha_team');
+addedAt=null;
+store.add('friend');
 const badges=new Badges({store,account:()=> '123',port:0,profile:async()=>({displayName:'FermionaPlay',avatarUrl:'https://static-cdn.jtvnw.net/avatar.png'})});
 badges.showcaseController=new Showcase({store,badges,resolveMedia,account:()=>({id:'123',login:'owner'}),call:async op=>op==='showcase-profile'?{status:'ok',profile:{displayName:'Friend',game:'Dead by Daylight'}}:op==='showcase-clips'?{status:'ok',clips:[{id:'ManualTestClip',duration:120,view_count:42}]}:assert.fail('Browser previews must not write to chat')});
 const output=path.join(__dirname,'../test-output/showcase');fs.mkdirSync(output,{recursive:true});
 let browser;
+
+// Reordering is local to the list and must not discard or save an open draft.
+async function checkPeopleSort(page){
+	const sort=page.locator('#people-sort'),search=page.locator('#search');
+	const rows=page.locator('#people .choose');
+	const before=store.people('123');
+	await rows.first().waitFor();
+	assert.deepEqual(await rows.allTextContents(),['friend','alpha_team','beta_team','zulu_team']);
+	assert.match(await rows.last().getAttribute('title'),/Добавлен: .*\d{2}:\d{2}:\d{2}/);
+	await sort.selectOption('oldest');
+	assert.deepEqual(await rows.allTextContents(),['zulu_team','alpha_team','beta_team','friend']);
+	assert.ok(await page.locator('#editor-save-all').isDisabled());
+	await page.reload();
+	await rows.first().waitFor();
+	assert.equal(await sort.inputValue(),'oldest');
+	await rows.first().click();
+	await page.locator('#description').fill('Черновик');
+	await search.fill('TEAM');
+	assert.deepEqual(await rows.allTextContents(),['zulu_team','alpha_team','beta_team']);
+	await sort.selectOption('name');
+	await search.fill('');
+	assert.deepEqual(await rows.allTextContents(),['alpha_team','beta_team','friend','zulu_team']);
+	assert.equal(await page.locator('#people [aria-pressed=true]').textContent(),'zulu_team');
+	assert.equal(await page.locator('#description').inputValue(),'Черновик');
+	assert.equal(await page.locator('#editor-unsaved').isVisible(),false);
+	await search.fill('nomatch');
+	assert.ok(await page.locator('#empty').isVisible());
+	await search.fill('');
+	await sort.selectOption('newest');
+	await page.locator('#default-theme').click();
+	await page.locator('#editor-unsaved-discard').click();
+	assert.equal(badges.rule('zulu_team').description,'');
+	assert.deepEqual(store.people('123'),before);
+	await page.locator('.people-section').screenshot({path:path.join(output,'people-sort.png')});
+}
 
 // Exercise layout, native video lifecycle and old-source reload on an isolated database.
 (async()=>{
@@ -21,6 +64,7 @@ let browser;
 	await context.route('https://static-cdn.jtvnw.net/**',route=>route.fulfill({contentType:'image/png',headers:{'Access-Control-Allow-Origin':'*'},body:fs.readFileSync(path.join(__dirname,'../tests/fixtures/badge-avatar.png'))}));
 	const errors=[];context.on('page',page=>page.on('pageerror',error=>errors.push(error.message)));
 	const page=await context.newPage();await page.goto(badges.editor());
+	await checkPeopleSort(page);
 	await page.locator('#scene-clipRadius').waitFor();assert.equal(await page.locator('#scene-auto-raid').isChecked(),false);
 	assert.equal(await page.locator('#scene-blocked-words').inputValue(),'стрик\nсерия');
 	assert.equal(await page.locator('#scene-badgeScale').count(),0);assert.equal(await page.locator('#scene-clipWidth').count(),0);
@@ -39,6 +83,7 @@ let browser;
 	for(const width of [1440,1024,760,540,375,320]){
 		await page.setViewportSize({width,height:1000});await page.waitForTimeout(40);
 		assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'overflow '+width);
+		assert(await page.locator('#people-sort').evaluate(el=>el.offsetWidth===document.querySelector('#search').offsetWidth),'sort width '+width);
 		assert(await page.locator('#scene-command-reference').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'command reference overflow '+width);
 		await page.locator('#scene-editor').screenshot({path:path.join(output,'scene-'+width+'.png')});
 	}

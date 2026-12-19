@@ -63,16 +63,36 @@ function mark(){dirty=true;editRevision++;$('save-status').textContent='Есть
 function activeStyle(){return selected&&!draft.custom?state.config.style:draft.style;}
 function preview(play=false){if(!draft)return;const login=selected||state.people[0]?.login||'streamer';const data={login,name:identity?.name||login,avatar:identity?.avatar||'',description:selected?draft.description:'Короткое описание стримера',kind:'raid',game:'Dead by Daylight',viewers:42,style:activeStyle()};const custom=data.style.design==='custom',target=custom?customView:view;(custom?view:customView).hide();play?target.play(data,play==='exit'?650+data.style.duration*1000:0):target.render(data);window.updateSceneBadge?.(data);}
 async function loadIdentity(){const epoch=++profileEpoch;identity=null;preview();const login=selected||state.people[0]?.login;if(!login)return;try{const data=await api('profile?login='+encodeURIComponent(login));if(epoch===profileEpoch){identity=data;preview();}}catch{} }
+const addedDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'medium'});
+const peopleSort=$('people-sort');
+const sortKey='shoutout:badge-people-sort';
+// Keep the preview's default identity and the original channel list unchanged.
 function people(){
-  $('people').replaceChildren();const q=$('search').value.trim().toLowerCase();$('count').textContent=state.people.length;let shown=0;
-  for(const person of state.people){if(!person.login.includes(q))continue;shown++;
-    const row=document.createElement('div');row.className='person'+(person.enabled?'':' disabled');const choose=document.createElement('button');choose.className='choose';choose.setAttribute('aria-pressed',String(selected===person.login));choose.title=person.login;
+	if(!state)return;
+	const q=$('search').value.trim().toLowerCase();
+	const visible=state.people.filter(person=>person.login.includes(q));
+	const order=peopleSort.value;
+	visible.sort((a,b)=>{
+		const diff=order==='name'?0:order==='oldest'?a.addedAt-b.addedAt:b.addedAt-a.addedAt;
+		return diff||a.login.localeCompare(b.login);
+	});
+	$('people').replaceChildren();
+	$('count').textContent=state.people.length;
+	for(const person of visible){
+		const row=document.createElement('div');row.className='person'+(person.enabled?'':' disabled');
+		const choose=document.createElement('button');choose.className='choose';
+		choose.setAttribute('aria-pressed',String(selected===person.login));
+		choose.title=person.login;
+		if(Number.isFinite(person.addedAt)&&Math.abs(person.addedAt)<=8640000000000000)
+			choose.title+=' · Добавлен: '+addedDate.format(person.addedAt);
     const dot=document.createElement('span');dot.className='dot';const name=document.createElement('span');name.textContent=person.login;choose.append(dot,name);choose.onclick=()=>select(person.login);
     const test=document.createElement('button');test.className='icon-button test';test.title='Тест бейджика: '+person.login;test.setAttribute('aria-label',test.title);const icon=document.createElement('i');icon.dataset.lucide='play';test.append(icon);test.onclick=()=>void testUser(person.login,test);
     const clipTest=document.createElement('button');clipTest.className='icon-button test';clipTest.title='Тест клипа: '+person.login;clipTest.setAttribute('aria-label',clipTest.title);const clipIcon=document.createElement('i');clipIcon.dataset.lucide='clapperboard';clipTest.append(clipIcon);clipTest.onclick=()=>void testUser(person.login,clipTest,true);
     row.append(choose,test,clipTest);$('people').append(row);
   }
-  $('empty').hidden=!!shown;$('empty').textContent=state.people.length?'Ничего не найдено':'Список пуст';icons();
+	$('empty').hidden=visible.length>0;
+	$('empty').textContent=state.people.length?'Ничего не найдено':'Список пуст';
+	icons();
 }
 function select(login,force=false){
   if(!force&&dirty)return EditorGuard.request(()=>select(login,true),{only:['badge'],message:'Сохранить изменения перед выбором другого бейджика?'});
@@ -97,7 +117,21 @@ async function testUser(login,button,clip=false){
   catch(error){notice(error.message,true);}finally{button.disabled=false;}
 }
 $('save').onclick=()=>void save().catch(error=>notice(error.message,true));
-$('search').oninput=()=>people();$('default-theme').onclick=()=>select('');$('animate').onclick=()=>preview(true);
+// Sorting and filtering are local view preferences, not unsaved edits.
+function refreshPeople(){
+	people();
+	$('people').scrollTop=0;
+}
+try{
+	const savedOrder=localStorage.getItem(sortKey);
+	if([...peopleSort.options].some(option=>option.value===savedOrder))peopleSort.value=savedOrder;
+}catch{}
+peopleSort.onchange=()=>{
+	try{localStorage.setItem(sortKey,peopleSort.value);}catch{}
+	refreshPeople();
+};
+$('search').oninput=refreshPeople;
+$('default-theme').onclick=()=>select('');$('animate').onclick=()=>preview(true);
 $('animate-exit').onclick=()=>preview('exit');
 $('person-enabled').onchange=()=>{draft.enabled=$('person-enabled').checked;mark();};
 $('person-custom').onchange=()=>{draft.custom=$('person-custom').checked;$('theme-controls').disabled=!draft.custom;$('reset').disabled=!draft.custom;fillStyle();mark();preview();};

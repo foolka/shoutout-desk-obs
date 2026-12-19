@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.4 - 2026-12-19 (local)
+
+- Sort streamers in the badge editor by date added (newest or oldest first) or nickname. Hover over a nickname to see when it was added.
+
 ## 0.8.3 - 2026-12-17 (local)
 
 - Fixed custom HTML/CSS badges going blank in OBS on consecutive appearances. Existing designs and source URLs need no changes.

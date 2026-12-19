@@ -50,7 +50,17 @@ class Badges {
   clipInfo(){return {ready:!!this.server?.listening,error:this.error||'',width:CLIP_WIDTH,height:CLIP_HEIGHT,url:this.server?.listening?this.origin+'/clips/'+this.overlayToken:'',...this.health('clip'),queued:this.clipQueue.length};}
   playing(channel='badge'){return this.health(channel).obsClients>0&&(channel==='clip'?this.clipCurrent:this.current)?.endsAt>this.now();}
   editor(login=''){if(!this.server?.listening)throw Error(this.error||'Источник ещё запускается.');return this.origin+'/editor#'+new URLSearchParams({key:this.adminToken,login}).toString();}
-  view(){return {...this.info(),account:this.account(),revision:revision(this.store,'badges:config:'+this.account()),config:this.config(),showcase:this.showcaseController?.view(),people:this.store.people(this.account()).map(p=>({login:p.login,...this.rule(p.login)})),effects:EFFECTS,exitEffects:EFFECTS,fonts:FONTS,designs:DESIGNS,paletteDefaults:PALETTES,paletteFields:PALETTE_FIELDS,defaults:DEFAULT_STYLE};}
+	// Addition time belongs to the channel list, not the editable badge style.
+	view(){
+		const account=this.account();
+		return {
+			...this.info(),account,revision:revision(this.store,'badges:config:'+account),
+			config:this.config(account),showcase:this.showcaseController?.view(),
+			people:this.store.people(account).map(p=>({login:p.login,...this.rule(p.login,account),addedAt:p.added_at})),
+			effects:EFFECTS,exitEffects:EFFECTS,fonts:FONTS,designs:DESIGNS,
+			paletteDefaults:PALETTES,paletteFields:PALETTE_FIELDS,defaults:DEFAULT_STYLE,
+		};
+	}
   async identity(login){
     const key=this.account()+':'+login,cached=this.cache.get(key);
     if(cached&&cached.until>this.now())return cached.value;

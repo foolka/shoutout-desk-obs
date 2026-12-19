@@ -23,3 +23,7 @@
 	outline: 2px solid #398f79;
 	outline-offset: 2px;
 }
+
+.people-section__sort {
+	margin-bottom: 10px;
+}
