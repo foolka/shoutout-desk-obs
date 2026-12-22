@@ -3,7 +3,7 @@ const {DatabaseSync,backup}=require('node:sqlite');
 const {randomUUID,createHash}=require('node:crypto');
 
 // Only channel data is common; OAuth, source URLs and product preferences stay scoped.
-function sharedKey(key){return key==='cooldownHours'||/^(badges:config:|badges:last:|showcase:config:|showcase:recent-clips:|cooldownReset:|twitchCooldown:|shared:)/.test(key);}
+function sharedKey(key){return ['cooldownHours','raidChat','raidCategories','raidFollowers'].includes(key)||/^(badges:config:|badges:last:|showcase:config:|showcase:recent-clips:|cooldownReset:|twitchCooldown:|shared:)/.test(key);}
 function preferenceKey(scope,key){return scope&&!sharedKey(key)?'__local:'+scope+':'+key:key;}
 
 // Compare and write under the same SQLite lock, including writes from the other product.

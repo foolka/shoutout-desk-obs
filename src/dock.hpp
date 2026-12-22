@@ -80,6 +80,9 @@ private:
     QLabel *queueLabel = nullptr;
     QLabel *hoursLabel = nullptr, *codeLabel = nullptr, *authLabel = nullptr, *versionLabel = nullptr;
     QCheckBox *enabled = nullptr, *resetAfterLongClose = nullptr, *raidShoutouts = nullptr, *autoUpdates = nullptr;
+    QCheckBox *raidChat = nullptr;
+    QCheckBox *raidCategories = nullptr;
+    QCheckBox *raidFollowers = nullptr;
     QPushButton *updateBanner = nullptr;
     QPushButton *profileReviewButton = nullptr;
     QJsonObject profileReview;

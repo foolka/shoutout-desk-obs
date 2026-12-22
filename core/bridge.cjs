@@ -1,4 +1,5 @@
 const {EventEmitter}=require('node:events');
+const {raidText,streamRoute}=require('./raid-categories.cjs');
 const {randomUUID,createHash}=require('node:crypto');
 const ACTION_ID='2d917fc2-2ed3-44b1-a9fc-2d7f6b1a9a82';
 function authHash(password,{salt,challenge}) {
@@ -50,14 +51,32 @@ class Bridge extends EventEmitter {
       this.pending.set(id,{resolve,reject,timer});this.ws.send(JSON.stringify({request,id,...fields}));
     });
   }
+  // Use the same category matching and message rules for both connection types.
+  async raidCall(op,args){
+    const {account,login}=args,ws=this.ws;
+    const get=async route=>{
+      if(this.closed||this.ws!==ws||args.canSend&&!args.canSend())throw Error('Связь потеряна');
+      const reply=await this.call('raid-read',{account,route});
+      if(reply.status!=='ok')throw Error('Обновите связку Streamer.bot.');
+      return reply;
+    };
+    if(op==='raid-streams')return get(streamRoute(args.names));
+    if(!/^[a-z0-9_]{1,25}$/.test(login))return {status:'cancelled'};
+    const raiderId=(await get('users?login='+login)).data?.[0]?.id;
+    if(!/^[1-9]\d*$/.test(raiderId)||raiderId===account)return {status:'cancelled'};
+    const message=await raidText(get,{...args,raiderId});
+    if(!message||this.closed||this.ws!==ws||!args.canSend())return {status:'cancelled'};
+    return this.call('raid-post',{account,login,message});
+  }
   call(op,args={}) {
+    if(op==='raid-streams'||op==='raid-chat')return this.raidCall(op,args);
     if(op==='send'&&args.canSend&&!args.canSend())return Promise.resolve({status:'cancelled',detail:'Шотаут уже сделан в канале или очередь отменена'});
     return new Promise((resolve,reject)=>{
       const requestId=randomUUID();
       const timer=setTimeout(()=>{this.results.delete(requestId);reject(Error('Нет ответа от связки'));},25000);
       this.results.set(requestId,{resolve,reject,timer});
       this.request('DoAction',{action:{id:ACTION_ID},args:{sd_op:op,sd_request:requestId,sd_key:this.config.secret,sd_operation:args.operationId||'',sd_login:args.login||'',sd_account:args.account||'',sd_recent:args.recent===true,
-        sd_limit:args.limit??10,sd_after:args.after||'',sd_start:args.start??0,sd_end:args.end??0,sd_rank:args.rank??0,sd_days:args.days??0,sd_title:args.title||''}}).catch(error=>{
+        sd_route:args.route||'',sd_message:args.message||'',sd_limit:args.limit??10,sd_after:args.after||'',sd_start:args.start??0,sd_end:args.end??0,sd_rank:args.rank??0,sd_days:args.days??0,sd_title:args.title||''}}).catch(error=>{
         clearTimeout(timer);this.results.delete(requestId);reject(error);
       });
     });

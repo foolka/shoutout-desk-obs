@@ -61,7 +61,7 @@ class DirectBridge extends EventEmitter {
     if(this.closed)throw publicError('Подключение закрыто.');
     if(op==='probe')return {status:'unknown'};
     if(!this.api)throw publicError('Twitch ещё не подключён.');
-    if(['showcase-profile','showcase-clips','showcase-no-clips','showcase-clip-dispatched','showcase-clip-error'].includes(op))return showcaseCall(this,op,args);
+    if(['raid-streams','raid-chat','showcase-profile','showcase-clips','showcase-no-clips','showcase-clip-dispatched','showcase-clip-error'].includes(op))return showcaseCall(this,op,args);
     if(op==='profile'){
       const user=await this.api.asUser(this.actor,api=>api.users.getUserByName(args.login));
       return {profile:user?{displayName:user.displayName,avatarUrl:user.profilePictureUrl}:null};

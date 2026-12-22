@@ -43,6 +43,34 @@ public class CPHInline
                     bool live = ((JArray)streams["data"]).Count > 0;
                     if (op == "status")
                         reply = new JObject { ["status"] = "ok", ["live"] = live, ["account"] = broadcasterId, ["channel"] = broadcaster.UserLogin };
+                    else if (op == "raid-read" && live && account == broadcasterId)
+                    {
+                        string route;
+                        CPH.TryGetArg("sd_route", out route);
+                        if (!Regex.IsMatch(route ?? "", @"\A(?:users|streams|channels|channels/followers|videos|clips|games)\?[a-zA-Z0-9_%=&.-]{1,4000}\z"))
+                            throw new InvalidOperationException();
+                        var page = Get(client, route);
+                        // Only the total is needed, never return follower identities.
+                        reply = new JObject { ["status"] = "ok", ["data"] = new JArray() };
+                        if (route.StartsWith("channels/followers?")) reply["total"] = page["total"];
+                        else foreach (JObject row in (JArray)page["data"])
+                        {
+                            var item = new JObject();
+                            foreach (var keyName in new [] {"id","user_id","user_login","stream_id","started_at","game_name","created_at","duration","broadcaster_id","video_id","game_id","vod_offset","name"})
+                                if (row[keyName] != null) item[keyName] = row[keyName];
+                            ((JArray)reply["data"]).Add(item);
+                        }
+                    }
+                    else if (op == "raid-post" && live && account == broadcasterId && Regex.IsMatch(login ?? "", @"\A[a-z0-9_]{1,25}\z"))
+                    {
+                        string message;
+                        CPH.TryGetArg("sd_message", out message);
+                        if (string.IsNullOrEmpty(message) || message.Length > 500 || Regex.IsMatch(message, @"[\r\n]") ||
+                            !(message.StartsWith("Перед рейдом у @" + login + " была категория «") || message.StartsWith("За эфир у @" + login + ": «")))
+                            throw new InvalidOperationException();
+                        CPH.SendMessage(message);
+                        reply = new JObject { ["status"] = "ok" };
+                    }
                     else if ((op == "showcase-profile" || op == "showcase-clips" || op == "showcase-no-clips" || op == "showcase-clip-dispatched" || op == "showcase-clip-error") && account == broadcasterId && Regex.IsMatch(login ?? "", "^[a-z0-9_]{1,25}$"))
                     {
                         if (op == "showcase-no-clips" || op == "showcase-clip-dispatched" || op == "showcase-clip-error")

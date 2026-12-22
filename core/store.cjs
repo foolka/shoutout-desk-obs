@@ -67,12 +67,16 @@ class Store {
     const out = { cooldownHours: 24, enabled: true, resetAfterLongClose: false, provider:'direct' };
     for(const key of Object.keys(out))out[key]=this.meta(key,out[key]);
     out.raidShoutouts=this.meta('raidShoutouts',false);
+    out.raidCategories=this.meta('raidCategories',false);
+    out.raidChat=!out.raidCategories&&this.meta('raidChat',false);
+    // The original single switch included milestones.
+    out.raidFollowers=(out.raidChat||out.raidCategories)&&this.meta('raidFollowers',out.raidChat);
     out.autoUpdates=this.meta('autoUpdates',true);
     return out;
   }
   setPrefs(patch) {
     for (const [key, value] of Object.entries(patch)) {
-      if (key === 'raidShoutouts' || key === 'autoUpdates') {
+      if (['raidShoutouts','raidChat','raidCategories','raidFollowers','autoUpdates'].includes(key)) {
         if(typeof value!=='boolean')throw Error('Некорректное значение настройки.');
       } else if (key === 'cooldownHours') {
         if (!Number.isInteger(value) || value < 1 || value > 168) throw Error('Интервал: от 1 до 168 часов.');
@@ -83,7 +87,17 @@ class Store {
       } else throw Error('Неизвестная настройка.');
     }
     this.db.exec('BEGIN IMMEDIATE');
-    try{for(const [key,value] of Object.entries(patch))this.setMeta(key,value);this.db.exec('COMMIT');}
+    try{
+      if(['raidChat','raidCategories','raidFollowers'].some(key=>Object.hasOwn(patch,key))){
+        if(patch.raidChat&&patch.raidCategories)throw Error('Выберите один режим категорий.');
+        const prefs=this.prefs();
+        const raidChat=!patch.raidCategories&&(patch.raidChat??prefs.raidChat);
+        const raidCategories=!patch.raidChat&&(patch.raidCategories??prefs.raidCategories);
+        patch={...patch,raidChat,raidCategories,raidFollowers:(raidChat||raidCategories)&&(patch.raidFollowers??prefs.raidFollowers)};
+      }
+      for(const [key,value] of Object.entries(patch))this.setMeta(key,value);
+      this.db.exec('COMMIT');
+    }
     catch(error){this.db.exec('ROLLBACK');throw error;}
     if(patch.raidShoutouts===false&&this.canAutomate())this.db.prepare("UPDATE attempts SET status='cancelled',detail='Автоотметки рейдов выключены' WHERE status='queued' AND trigger='raid'").run();
     return this.prefs();

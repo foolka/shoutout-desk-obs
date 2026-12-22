@@ -28,6 +28,22 @@ public:
     static void run(const QString &data,const QString &output){
         QTemporaryDir profile;ShoutoutDock dock(data,profile.path(),true);dock.show();
         require(wait([&]{return dock.workerReady;}),"Worker did not initialize");
+        require(!dock.raidChat->isChecked(),"Raid chat must be opt-in");
+        require(!dock.raidFollowers->isEnabled(),"Followers available without categories");
+        dock.raidCategories->click();
+        require(wait([&]{return dock.state.value("prefs").toObject().value("raidCategories").toBool();}),"Missing detailed mode");
+        dock.raidFollowers->click();
+        require(wait([&]{return dock.state.value("prefs").toObject().value("raidFollowers").toBool();}),"Missing follower switch");
+        dock.raidCategories->click();
+        require(wait([&]{return !dock.state.value("prefs").toObject().value("raidFollowers").toBool();}),"Followers without category");
+        require(!dock.raidFollowers->isEnabled(),"Followers still enabled");
+        dock.raidCategories->click();
+        require(wait([&]{return dock.state.value("prefs").toObject().value("raidCategories").toBool();}),"Cannot re-enable detailed mode");
+        dock.raidFollowers->click();
+        require(wait([&]{return dock.state.value("prefs").toObject().value("raidFollowers").toBool();}),"Cannot re-enable followers");
+        dock.raidChat->click();
+        require(wait([&]{return dock.state.value("prefs").toObject().value("raidChat").toBool();}),"Raid chat did not reach worker");
+        require(!dock.raidShoutouts->isChecked(),"Raid chat enabled automatic shoutouts");
         bool confirmed=false;
         for(auto entry:dock.state.value("history").toArray())if(entry.toObject().value("status")=="twitchConfirmed")confirmed=true;
         require(confirmed,"Stored Twitch confirmation missing from worker history");
@@ -40,6 +56,8 @@ public:
         require(wait([&]{return dock.workerReady&&dock.worker->processId()!=oldPid&&dock.worker->state()==QProcess::Running;}),"Worker did not recover");
         require(dock.worker->arguments().contains("--recover-worker"),"Recovery startup flag missing");
         require(!dock.enabled->isChecked(),"Worker recovery unpaused automation");
+        require(dock.raidChat->isChecked(),"Worker recovery lost raid chat setting");
+        require(!dock.raidCategories->isChecked()&&dock.raidFollowers->isChecked(),"Worker lost raid options");
         bool found=false;for(auto person:dock.state.value("people").toArray())if(person.toObject().value("login")=="recovery_guest")found=true;
         require(found,"People lost after recovery");
         require(QFileInfo::exists(profile.path()+"/worker-process.log"),"Diagnostic missing");
@@ -71,7 +89,13 @@ public:
                 require(visibleConfirmation,"Localized Twitch confirmation missing from history UI");
                 require(dock.grab().save(output+"/history-"+language+"-"+QString::number(width)+".png"),"History screenshot failed");
                 dock.tabs->setCurrentIndex(2);QApplication::processEvents();
-                auto scroll=qobject_cast<QScrollArea*>(dock.tabs->widget(2));scroll->ensureWidgetVisible(dock.diagnosticResult);QApplication::processEvents();
+                auto scroll=qobject_cast<QScrollArea*>(dock.tabs->widget(2));
+                scroll->ensureWidgetVisible(dock.raidChat,20,180);QApplication::processEvents();
+                require(dock.raidChat->isVisible()&&dock.raidChat->text()==dock.t("raidChat"),"Missing raid chat switch");
+                for(auto box : {dock.raidChat,dock.raidCategories,dock.raidFollowers})
+                    require(box->isVisible()&&box->sizeHint().width()<=box->width(),"Raid chat label clipped");
+                require(dock.grab().save(output+"/raid-chat-"+language+"-"+QString::number(width)+".png"),"Screenshot failed");
+                scroll->ensureWidgetVisible(dock.diagnosticResult);QApplication::processEvents();
                 require(dock.diagnosticPeriod->count()==3,"Diagnostic periods missing");
                 require(dock.diagnosticSend->text()==dock.t("diagnostic_send"),"Diagnostic locale missing");
                 require(dock.diagnosticSend->width()<dock.width(),"Diagnostic control overflows dock");

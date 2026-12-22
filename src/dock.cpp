@@ -213,6 +213,22 @@ void ShoutoutDock::build(){
     raidShoutouts=new QCheckBox(t("raidShoutouts"));s->addWidget(raidShoutouts);
     connect(raidShoutouts,&QCheckBox::toggled,this,[this](bool checked){if(!painting)command("prefs",{{"raidShoutouts",checked}});});
     s->addWidget(label(t("raidHelp"),"muted"));
+    raidChat=new QCheckBox(t("raidChat"));s->addWidget(raidChat);
+    raidCategories=new QCheckBox(t("raidCategories"));s->addWidget(raidCategories);
+    raidFollowers=new QCheckBox(t("raidFollowers"));s->addWidget(raidFollowers);
+    raidFollowers->setEnabled(false);
+    for(auto box : {raidChat,raidCategories,raidFollowers}){
+        connect(box,&QCheckBox::clicked,this,[this,box](bool checked){
+            if(painting)return;
+            if(box==raidChat&&checked)raidCategories->setChecked(false);
+            if(box==raidCategories&&checked)raidChat->setChecked(false);
+            raidFollowers->setEnabled(raidChat->isChecked()||raidCategories->isChecked());
+            if(!raidFollowers->isEnabled())raidFollowers->setChecked(false);
+            const QString key=box==raidChat?"raidChat":box==raidCategories?"raidCategories":"raidFollowers";
+            command("prefs",{{key,checked}});
+        });
+    }
+    s->addWidget(label(t("raidChatHelp"),"muted"));
     s->addSpacing(8);s->addWidget(label(t("data"),"section"));
     auto transfer=new QHBoxLayout;auto import=button(t("import"),"upload");auto exportButton=button(t("export"),"download");transfer->addWidget(import);transfer->addWidget(exportButton);s->addLayout(transfer);
     connect(import,&QPushButton::clicked,this,[this]{
@@ -508,6 +524,10 @@ void ShoutoutDock::render(){
     enabled->setEnabled(workerReady&&((bot?state.value("botConfigured").toBool():logged)||preview));enabled->setChecked(prefs.value("enabled").toBool());
     resetAfterLongClose->setChecked(prefs.value("resetAfterLongClose").toBool());
     raidShoutouts->setChecked(prefs.value("raidShoutouts").toBool());
+    raidChat->setChecked(prefs.value("raidChat").toBool());
+    raidCategories->setChecked(prefs.value("raidCategories").toBool());
+    raidFollowers->setEnabled(raidChat->isChecked()||raidCategories->isChecked());
+    raidFollowers->setChecked(prefs.value("raidFollowers").toBool());
     autoUpdates->setChecked(prefs.value("autoUpdates").toBool(true));
     const auto release=state.value("update").toObject();
     updateBanner->setVisible(release.value("available").toBool());

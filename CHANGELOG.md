@@ -1,6 +1,18 @@
 # Changelog
 
-## 0.8.4 - 2026-12-19 (local)
+## 0.8.6 - 2026-12-22
+
+- В настройках выберите последнюю категорию рейдера или известные категории за эфир. Список может быть неполным. По умолчанию сообщения выключены.
+- Если до ближайшей сотни не хватает от 1 до 9 фолловеров, можно дописать их число и остаток к сообщению о категориях. Отдельного сообщения не будет.
+- В редакторе бейджиков сортируйте стримеров по дате добавления или нику. Наведите курсор на ник, чтобы увидеть дату.
+- При подключении через Streamer.bot обновите связку. При прямом входе в Twitch этого не требуется.
+- Перед установкой полностью закройте OBS.
+
+## 0.8.5 - 2026-12-20
+
+- Turn on "Raid category in chat" to share the raider's last category. When only 1 to 9 followers are missing from the next hundred, the message also includes the current count and the gap. Works independently of automatic shoutouts. Streamer.bot users need to update the bridge.
+
+## 0.8.4 - 2026-12-19
 
 - Sort streamers in the badge editor by date added (newest or oldest first) or nickname. Hover over a nickname to see when it was added.
 
