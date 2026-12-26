@@ -44,41 +44,52 @@ function stopClip(){
 }
 
 // Acknowledgments are scoped to the live source owner and are idempotent on the server.
-async function report(event,status){
+async function report(event,status,reason,started){
 	for(let attempt=0;attempt<2;attempt++){
-		try{await fetch('/api/clip-playback/'+key,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client,build,id:event.id,status}),signal:AbortSignal.timeout(3000)});return;}catch{}
+		try{await fetch('/api/clip-playback/'+key,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client,build,id:event.id,status,reason,started}),signal:AbortSignal.timeout(3000)});return;}catch{}
 	}
 }
 
+// MediaError distinguishes network and decoding failures without sending browser text.
+function playerReason(video,error){
+	if(error?.name==='NotAllowedError')return 'autoplay';
+	return ['player','aborted','network','decode','unsupported'][video.error?.code]||'player';
+}
+
+// Reattempts arrive on the ordinary source poll, with a separate playback ID.
 async function playClip(event,elapsed) {
 	stopClip();
 	if(!clipSource||!event.clip||elapsed>5000||sessionStorage.getItem('clip-played')===event.id)return;
 	const run=clipRun,controller=clipController=new AbortController();
 	const active=()=>run===clipRun;
-	const fail=()=>{if(active()){void report(event,'error');stopClip();}};
+	let started=false,lastTime=-1,video;
+	const fail=reason=>{if(active()){void report(event,'error',reason,started);stopClip();}};
+	const deadline=performance.now()+Math.min(19000,event.loadDeadline-event.startsAt-400)-elapsed;
+	const watchdog=()=>{clearTimeout(clipTimer);clipTimer=setTimeout(()=>fail('stalled'),15000);};
 	sessionStorage.setItem('clip-played',event.id);
-	clipTimer=setTimeout(fail,Math.max(1,19000-elapsed));
+	clipTimer=setTimeout(()=>fail('source_error'),Math.max(1,deadline-performance.now()));
 	try{
 		const response=await fetch('/api/clip-media/'+key+'?'+new URLSearchParams({client,build,id:event.id}),{cache:'no-store',signal:controller.signal});
 		if(!active())return;if(!response.ok)throw Error('Video unavailable');const media=await response.json();if(!active())return;
-		const video=document.createElement('video');video.className='b-scene__player';video.title=event.clip.title||'Клип Twitch';
+		clearTimeout(clipTimer);
+		clipTimer=setTimeout(()=>fail('startup_timeout'),Math.max(1,Math.min(8500,deadline-performance.now())));
+		video=document.createElement('video');video.className='b-scene__player';video.title=event.clip.title||'Клип Twitch';
 		video.autoplay=true;video.playsInline=true;video.controls=false;video.muted=false;video.volume=1;video.preload='auto';
 		video.disablePictureInPicture=true;video.disableRemotePlayback=true;video.setAttribute('controlslist','nodownload nofullscreen noremoteplayback');
 		video.addEventListener('contextmenu',event=>event.preventDefault());
-		let started=false,lastTime=-1;
-		video.addEventListener('loadedmetadata',()=>{if(active()&&(!video.videoWidth||video.videoWidth<video.videoHeight))fail();});
+		video.addEventListener('loadedmetadata',()=>{if(active()&&(!video.videoWidth||video.videoWidth<video.videoHeight))fail('unsupported');});
 		video.addEventListener('playing',()=>{
 			if(!active()||started)return;started=true;clearTimeout(clipTimer);
 			clip.hidden=false;clipName.textContent=event.name||event.login;clipName.hidden=false;fitName();void report(event,'playing');
 			clipTitleText.textContent=String(event.clip.title||'').trim();clipTitle.hidden=!clipTitleText.textContent;
-			clipTimer=setTimeout(fail,15000);
+			watchdog();
 		});
 		video.addEventListener('timeupdate',()=>{
-			if(active()&&started&&video.currentTime>lastTime){lastTime=video.currentTime;clearTimeout(clipTimer);clipTimer=setTimeout(fail,15000);}
+			if(active()&&started&&video.currentTime>lastTime){lastTime=video.currentTime;watchdog();}
 		});
 		video.addEventListener('ended',()=>{if(active()){void report(event,'ended');stopClip();}});
-		video.addEventListener('error',fail);clip.append(video);video.src=media.url;await video.play();
-	}catch{if(active())fail();}
+		video.addEventListener('error',()=>fail(playerReason(video)));clip.append(video);video.src=media.url;await video.play();
+	}catch(error){if(active())fail(video?playerReason(video,error):'source_error');}
 }
 
 async function poll(){

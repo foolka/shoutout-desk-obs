@@ -1,6 +1,12 @@
 # Shoutout Desk OBS
 
-**0.8.6: Raid announcements.** Close OBS before updating. In Settings, opt in to the last category or the known categories from the stream. The list can be incomplete. Optionally include follower counts when 1–9 short of the next hundred. Sort the badge editor by nickname or date added. Streamer.bot users should update the bridge.
+**0.8.7: If a clip fails to start.** Before playback begins, the player automatically refreshes the video link and tries a lower resolution (720p or 480p when available). Some clips may still be unavailable.
+
+Close OBS completely before installing the plugin update. Clips need a separate **1280 × 720** OBS browser source. In **Badges** (Бейджики), open the command reference or add moderators to the list of allowed usernames.
+
+For a random request, the player can try another eligible clip if one is available. It never substitutes another clip for an exact title or rank (`-topN`) and never restarts a clip once playback has begun.
+
+Startup errors now include more detail. You can [send a diagnostic report](#diagnostics) manually from **Settings > Diagnostics**.
 
 Clips use a native video player without Twitch controls, with sound, the existing frame and neon name. Chat confirms actual playback once the owning OBS source starts playing, including manual tests. Preview windows do not post notices. Public playback metadata is requested anonymously; no broadcaster OAuth token or cookies are passed to the media service. Unavailable/restricted clips fail without bypassing access controls. This public playback endpoint may change independently of the official Helix API.
 
@@ -15,6 +21,8 @@ Random selections avoid the last five distinct played/queued clips; a smaller po
 The badge editor provides two OBS URLs. The existing URL is badge-only, default **560 x 560**. The new clip URL is video-only, default **1280 x 720**. If the old source was changed to Full HD, set it back to 560 x 560. Position and scale each source in OBS; badge styling and the clip's corner radius, frame width and color remain in the app.
 
 Clip tests and `!srs nickname` play only the clip, automatically with sound. Badge tests remain badge-only. Raids still show badges; automatic raid clips are optional and off by default. Both stable URLs have independent queues, heartbeats and build reloads. The plugin refreshes only its own matching active browser sources after 20 seconds without a valid heartbeat, at most once per minute and three times per five minutes per URL. Other and inactive inputs remain untouched. Deleted sources cannot be recreated by recovery.
+
+**0.8.6: Raid announcements.** Close OBS before updating. In Settings, opt in to the last category or the known categories from the stream. The list can be incomplete. Optionally include follower counts when 1–9 short of the next hundred. Sort the badge editor by nickname or date added. Streamer.bot users should update the bridge.
 
 **0.6.1:** all badge designs wait for a compatible source heartbeat. A brief disconnect retains fresh queued badges for up to two minutes; outdated pages reload automatically. An unloaded or crashed OBS browser still requires reactivation. Saved profiles and source URLs are unchanged.
 
@@ -149,7 +157,7 @@ Use **Check for updates**, close OBS and run the new installer. The normal profi
 
 Open **Settings > Diagnostics**, choose **Last hour, 24 hours or 7 days**, then click **Send logs** and confirm. Send the report reference to the maintainer so they can find it.
 
-The report goes to `https://fermionaplay.win` and is visible only to the site owner, for **30 days**. It contains your configured Twitch channel name, app version, connection state, counts and queue outcomes. Event usernames are replaced with per-report identifiers. No chat text, OAuth tokens, passwords, raw exceptions or people database are uploaded. No automatic log uploads occur. Standard server access logs may contain your IP address.
+The report goes to `https://fermionaplay.win` and is visible only to the site owner, for **30 days**. It contains your configured Twitch channel name, app version, connection state, counts and queue outcomes. Clip reports include the reason for failure, the number of attempts and the video resolution when known. Event usernames and clip IDs are anonymized separately for each report. Reports exclude links, chat messages, OAuth tokens, passwords, raw exceptions and the people database. No automatic log uploads occur. Standard server access logs may contain your IP address.
 
 Detailed local logs start with this update, are size-limited and rotate over about 7 days; earlier events are included only when present in saved history. Reports are capped at 1,800 events / 512 KiB and indicate incomplete data. Failed sending leaves your data unchanged; retry later. In OBS, diagnostics use a separate helper and can still work when the main worker is unavailable, provided the bundled runtime is intact.
 

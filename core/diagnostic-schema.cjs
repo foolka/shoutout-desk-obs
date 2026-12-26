@@ -7,11 +7,34 @@ const STATUS = ['unknown','queued','sending','sent','failed','uncertain','cancel
 const REASONS = ['none','cooldown','expired','removed','restart','paused','offline','connection',
   'already_sent','rate_limit','timeout','other','FILES_MISSING','PROFILE_ACCESS','PROFILE_LOCKED',
   'PROFILE_DATABASE','PROFILE_INVALID','WORKER_CRASH','LAUNCH_FAILED','PROCESS_EXIT','HISTORY_UNAVAILABLE','LOG_LIMIT'];
+const CLIP_STATUS = ['retry','replacement','playing','ended','failed','chat_failed'];
+const CLIP_REASONS = ['none','metadata_http','metadata_network','metadata_timeout','unavailable',
+  'no_landscape','source_error','startup_timeout','stalled','aborted','network','decode',
+  'unsupported','autoplay','player','chat'];
 function exact(value, keys) {
   return value && typeof value==='object' && !Array.isArray(value) &&
     Object.keys(value).length===keys.length && keys.every(key=>Object.hasOwn(value,key));
 }
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
+// Apply the same limits at capture, log replay and upload.
+function validClipDetails(e) {
+  return CLIP_STATUS.includes(e.status) && CLIP_REASONS.includes(e.reason) &&
+    integer(e.quality,0,10000) && integer(e.elapsedMs,0,900000) && integer(e.tries,1,10) &&
+    (e.http===0 || integer(e.http,100,599));
+}
+// Only clip events use this shape. Legacy codes remain shared across event types.
+function validClip(e,from,to) {
+  return exact(e,['at','type','status','subject','clipId','reason','quality','elapsedMs','tries','http']) &&
+    integer(e.at,from,to) && typeof e.subject==='string' && /^u_[a-f0-9]{12}$/.test(e.subject) &&
+    typeof e.clipId==='string' && /^c_[a-f0-9]{12}$/.test(e.clipId) && validClipDetails(e);
+}
+// Preserve the original schema-1 rules for every non-clip event.
+function validLegacyEvent(e,from,to) {
+  return exact(e,['at','type','status','subject','reason','tries','retryAt']) &&
+    integer(e.at,from,to) && ['attempt','confirmation','connection','stream','automation','auth','worker','diagnostic'].includes(e.type) &&
+    STATUS.includes(e.status) && typeof e.subject==='string' && (e.subject===''||/^u_[a-f0-9]{12}$/.test(e.subject)) && REASONS.includes(e.reason) &&
+    integer(e.tries,0,100000) && integer(e.retryAt,0,to+604800000);
+}
 function validReport(r, now=Date.now()) {
   if(!exact(r,['schema','id','product','version','channel','hours','from','to','availableFrom','truncated','state','events']))return false;
   if(r.schema!==1||typeof r.id!=='string'||!/^\w{8}-\w{4}-4\w{3}-[89ab]\w{3}-\w{12}$/.test(r.id)||!/^[a-z0-9-]+$/.test(r.id))return false;
@@ -23,9 +46,10 @@ function validReport(r, now=Date.now()) {
   if(!['direct','bot'].includes(s.provider)||!AUTH.includes(s.auth)||!['connected','live','enabled'].every(k=>typeof s[k]==='boolean'))return false;
   if(!integer(s.queue,0,100000)||!integer(s.people,0,100000)||!integer(s.cooldownHours,1,168))return false;
   if(!Array.isArray(r.events)||r.events.length>MAX_EVENTS)return false;
-  return r.events.every(e=>exact(e,['at','type','status','subject','reason','tries','retryAt']) &&
-    integer(e.at,r.from,r.to) && ['attempt','confirmation','connection','stream','automation','auth','worker','diagnostic'].includes(e.type) &&
-    STATUS.includes(e.status) && typeof e.subject==='string' && (e.subject===''||/^u_[a-f0-9]{12}$/.test(e.subject)) && REASONS.includes(e.reason) &&
-    integer(e.tries,0,100000) && integer(e.retryAt,0,r.to+604800000));
+  for(const e of r.events){
+    const validate=e?.type==='clip'?validClip:validLegacyEvent;
+    if(!validate(e,r.from,r.to))return false;
+  }
+  return true;
 }
-module.exports={HOURS,MAX_BYTES,MAX_EVENTS,AUTH,STATUS,REASONS,validReport};
+module.exports={HOURS,MAX_BYTES,MAX_EVENTS,AUTH,STATUS,REASONS,validClipDetails,validReport};

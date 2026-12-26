@@ -82,7 +82,7 @@ async function main() {
     if(demo)return null;
     const result=await bridge?.call('profile',{login});return result?.profile||null;
   }});
-  badges.showcaseController=new Showcase({store,badges,account:()=>({id:store.lastAccount().id,login:store.lastAccount().channel}),call:(op,args)=>{if(!bridge)throw Error('Twitch не подключён.');return bridge.call(op,args);}});
+  badges.showcaseController=new Showcase({store,badges,diagnostics,account:()=>({id:store.lastAccount().id,login:store.lastAccount().channel}),call:(op,args)=>{if(!bridge)throw Error('Twitch не подключён.');return bridge.call(op,args);}});
   await badges.start().catch(()=>{});
   const emit=value=>{if(!closing)process.stdout.write(JSON.stringify(value)+'\n');};
   if(demo){

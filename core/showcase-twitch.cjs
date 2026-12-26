@@ -16,7 +16,7 @@ async function showcaseCall(bridge,op,args) {
 	const request=async(route,body,timeout=10000)=>{
 		if(bridge.closed||args.account!==bridge.target.id)throw Error('Подключение или канал изменились.');
 		const response=await bridge.fetchImpl('https://api.twitch.tv/helix/'+route,{method:body?'POST':'GET',headers:{...headers,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(timeout)});
-		if(!response.ok)throw Error('Twitch: HTTP '+response.status);
+		if(!response.ok)throw Object.assign(Error('Twitch: HTTP '+response.status),{http:response.status});
 		return response.json();
 	};
 	if(op==='raid-streams')return request(streamRoute(args.names),null,4000);

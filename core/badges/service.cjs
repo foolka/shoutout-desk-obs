@@ -5,6 +5,8 @@ const {revision,editShared}=require('../shared-profile.cjs');
 const {DEFAULT_STYLE,DEFAULT_PERSON,EFFECTS,FONTS,DESIGNS,PALETTES,PALETTE_FIELDS,style,person}=require('./config.cjs');
 const WIDTH=560,HEIGHT=560,CLIP_WIDTH=1280,CLIP_HEIGHT=720;
 const PURIFY=require.resolve('dompurify/dist/purify.js');
+const PLAYER_REASONS=new Set(['startup_timeout','stalled','aborted','network','decode','unsupported','autoplay','player','source_error']);
+const LOAD_BUDGET=42000;
 const same=(a,b)=>typeof a==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 function avatar(url){try{const u=new URL(url);return u.protocol==='https:'&&u.hostname==='static-cdn.jtvnw.net'&&!u.username&&!u.password?u.href:'';}catch{return '';}}
 class Badges {
@@ -109,7 +111,7 @@ class Badges {
     if((!data.test&&(!config.enabled||!rule.enabled))||(!data.clipOnly&&this.queue.length>=30)||(data.clip&&this.clipQueue.length>=30))return;
     const profile=data.profile||{};
     const event={login,name:String(profile.displayName||login).slice(0,40),avatar:avatar(profile.avatarUrl),...data,profile:undefined,description:rule.description,style:rule.custom?rule.style:config.style,queuedAt:this.now()};
-    if(!data.clipOnly)this.queue.push({...event,clip:null,id:randomUUID()});
+    if(!data.clipOnly)this.queue.push({...event,clip:null,backup:null,id:randomUUID()});
     if(data.clip)this.clipQueue.push({...event,clipOnly:true,id:randomUUID()});
     this.frame();this.frame('clip');
   }
@@ -129,11 +131,29 @@ class Badges {
     const current=this.clipCurrent,viewer=this.clients.get(client);
     return build===this.build&&viewer?.build===this.build&&viewer.channel==='clip'&&current?.clipOwner===client&&current.id===id&&this.allowed(current)?current:null;
   }
-  playback(current,status){
+  // A new attempt has a new ID so stale callbacks cannot stop or confirm it.
+  playback(current,status,reason='player',started=false){
+    if(current!==this.clipCurrent)return;
     if(status==='playing'){
       if(!current.started){current.started=true;current.endsAt=this.now()+current.clip.duration*1000+1000;this.deliveredClip(current,current.clipOwner);}
     }else{
-      if(status==='error'&&this.clients.get(current.clipOwner)?.obs)void this.showcaseController?.clipFailed(current);
+      const owner=this.clients.get(current.clipOwner);
+      const controller=this.showcaseController;
+      if(owner?.obs&&controller&&status==='error'){
+        reason=current.mediaError||reason;
+        const now=this.now(),deadline=current.deadline||current.loadDeadline;
+        const next=!started&&deadline-now>=3000&&controller.recovery(current,reason);
+        if(next){
+          controller.trace(current,next.clip.id===current.clip.id?'retry':'replacement',reason,current.http||0);
+          this.clipCurrent={
+            ...current,...next,id:randomUUID(),tries:(current.tries||1)+1,startsAt:now,
+            requested:false,quality:0,nextQuality:0,http:0,mediaError:null,
+            loadDeadline:Math.min(deadline,now+20000),endsAt:now+next.clip.duration*1000+3950
+          };
+          return;
+        }
+        void controller.clipFailed(current,reason);
+      }else if(owner?.obs&&current.started&&status==='ended')controller?.trace(current,'ended');
       this.clipCurrent=null;
     }
   }
@@ -146,7 +166,7 @@ class Badges {
       const expired=now>=(channel==='clip'&&!this[current].started?this[current].loadDeadline:this[current].endsAt);
       if(!this.allowed(this[current]))this[current]=null;
       else if(expired){
-        if(channel==='clip'&&!this[current].started&&this.clients.get(this[current].clipOwner)?.obs)void this.showcaseController?.clipFailed(this[current]);
+        if(channel==='clip'&&!this[current].started&&this.clients.get(this[current].clipOwner)?.obs)void this.showcaseController?.clipFailed(this[current],this[current].mediaError||'startup_timeout');
         this[current]=null;
       }
     }
@@ -157,7 +177,7 @@ class Badges {
       let next;while((next=this[queue].shift())){if(!this.allowed(next)||now-next.queuedAt>120000)continue;
         const owner=channel==='clip'?client:[...this.clients.entries()].filter(([,c])=>c.channel===channel&&c.build===this.build).sort((a,b)=>Number(b[1].obs)-Number(a[1].obs))[0]?.[0];
         const duration=next.clip?next.clip.duration+3:next.style.duration;
-        this[current]={...next,style:{...next.style,duration},clipOwner:owner,startsAt:now,loadDeadline:now+20000,endsAt:now+duration*1000+950};break;}
+        this[current]={...next,style:{...next.style,duration},clipOwner:owner,startsAt:now,loadDeadline:now+20000,deadline:now+LOAD_BUDGET,endsAt:now+duration*1000+950};break;}
     }
     return {now,event:this[current],build:this.build,layout:this.showcaseController?.config()};
   }
@@ -184,23 +204,29 @@ class Badges {
       const client=url.searchParams.get('client');
       if(url.searchParams.get('build')!==this.build)return this.json(res,200,{now:this.now(),event:null,build:this.build});
       const frame=this.frame(channel,client);
-      if(frame.event)frame.event={...frame.event,clip:frame.event.clipOwner===client?frame.event.clip:null,clipOwner:undefined,notified:undefined};
+      if(frame.event)frame.event={...frame.event,clip:frame.event.clipOwner===client?frame.event.clip:null,backup:undefined,clipOwner:undefined,notified:undefined};
       return this.json(res,200,frame);
     }
     if(route==='/api/clip-media/'+this.overlayToken&&req.method==='GET'){
       const current=this.clipClient(url.searchParams.get('client'),url.searchParams.get('build'),url.searchParams.get('id'));
       if(!current)return this.json(res,409,{error:'Показ отменён.'});
       try{
+        current.requested=true;
         const media=await this.showcaseController.media(current);
         if(this.clipCurrent!==current||!this.allowed(current))return this.json(res,409,{error:'Показ отменён.'});
+        current.quality=media.quality||0;current.nextQuality=media.nextQuality||0;
         return this.json(res,200,media);
-      }catch{return this.json(res,502,{error:'Видео Twitch недоступно.'});}
+      }catch(error){
+        current.mediaError=error.reason||'metadata_network';current.http=error.http||0;
+        return this.json(res,502,{error:'Видео Twitch недоступно.'});
+      }
     }
     if(route==='/api/clip-playback/'+this.overlayToken&&req.method==='POST'){
       if(!req.headers['content-type']?.startsWith('application/json'))return this.json(res,415,{error:'JSON required'});
       const body=await this.body(req),current=this.clipClient(body.client,body.build,body.id);
       if(!current||!['playing','ended','error'].includes(body.status))return this.json(res,409,{error:'Показ отменён.'});
-      this.playback(current,body.status);return this.json(res,200,{ok:true});
+      this.playback(current,body.status,PLAYER_REASONS.has(body.reason)?body.reason:'player',body.started===true);
+      return this.json(res,200,{ok:true});
     }
     if(route.startsWith('/api/')){
       if(!same(req.headers.authorization,'Bearer '+this.adminToken))return this.json(res,401,{error:'Откройте «Бейджики» из приложения.'});
