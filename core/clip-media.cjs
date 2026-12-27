@@ -12,13 +12,13 @@ function mediaError(reason,message,http=0){
 }
 
 // Anonymous public playback metadata, isolated from the broadcaster's Helix credentials.
-async function resolveClip(id,{fetchImpl=fetch,maxQuality=1080}={}){
+async function resolveClip(id,{fetchImpl=fetch,maxQuality=1080,signal}={}){
 	if(!CLIP_ID.test(id||''))throw Error('Некорректный клип.');
 	let response,data;
 	try{
 		response=await fetchImpl('https://gql.twitch.tv/gql',{method:'POST',headers:{'Client-ID':'ue6666qo983tsx6so1t0vnawi233wa','Content-Type':'text/plain;charset=UTF-8'},
 			body:JSON.stringify([{operationName:'ShareClipRenderStatus',variables:{slug:id},extensions:{persistedQuery:{version:1,sha256Hash:'2db6a3b20eabf510bd3cf465ae2408834b59eb6b8af89ca73ab1486cacecfb63'}}}]),
-			redirect:'error',signal:AbortSignal.timeout(6500)});
+			redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(6500)]):AbortSignal.timeout(6500)});
 		if(!response.ok)throw Error('http');
 		const reader=response.body?.getReader();
 		if(reader){

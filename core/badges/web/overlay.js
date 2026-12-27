@@ -53,6 +53,8 @@ async function report(event,status,reason,started){
 // MediaError distinguishes network and decoding failures without sending browser text.
 function playerReason(video,error){
 	if(error?.name==='NotAllowedError')return 'autoplay';
+	// Classify explicit codec failures only; the browser's raw message may contain a URL.
+	if(/unsupported (?:video |audio )?codec|codec (?:is )?not supported/i.test(video.error?.message||''))return 'codec';
 	return ['player','aborted','network','decode','unsupported'][video.error?.code]||'player';
 }
 
@@ -77,7 +79,11 @@ async function playClip(event,elapsed) {
 		video.autoplay=true;video.playsInline=true;video.controls=false;video.muted=false;video.volume=1;video.preload='auto';
 		video.disablePictureInPicture=true;video.disableRemotePlayback=true;video.setAttribute('controlslist','nodownload nofullscreen noremoteplayback');
 		video.addEventListener('contextmenu',event=>event.preventDefault());
-		video.addEventListener('loadedmetadata',()=>{if(active()&&(!video.videoWidth||video.videoWidth<video.videoHeight))fail('unsupported');});
+		video.addEventListener('loadedmetadata',()=>{
+			if(!active())return;
+			if(!video.videoWidth||!video.videoHeight)fail('dimensions');
+			else if(video.videoWidth<video.videoHeight)fail('portrait');
+		});
 		video.addEventListener('playing',()=>{
 			if(!active()||started)return;started=true;clearTimeout(clipTimer);
 			clip.hidden=false;clipName.textContent=event.name||event.login;clipName.hidden=false;fitName();void report(event,'playing');

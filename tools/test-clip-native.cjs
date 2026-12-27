@@ -70,6 +70,50 @@ badges.showcaseController=new Showcase({store,badges,account:()=>({id:'123',logi
 	assert.equal(notices.filter(op=>op==='showcase-clip-error').length,2);
 	assert.equal(notices.filter(op=>op==='showcase-clip-dispatched').length,4);
 	assert.equal(badges.clipCurrent.clipOwner,await page.evaluate(()=>client));
+	// Only the direct browser URL fails. The real resolver, byte probe and local HTTP relay stay active.
+	badges.stopClip();
+	await page.locator('#clip video').waitFor({state:'detached'});
+	const bytes=require('node:fs').readFileSync(require('node:path').join(__dirname,'../tests/fixtures/clip-playback.mp4'));
+	const {prepareClip}=require('../core/clip-relay.cjs');
+	const edge='https://production.assets.clips.twitchcdn.net/direct-denied.mp4';
+	const ranges=[];
+	const cdn=async(url,{headers})=>{
+		assert.equal(new URL(url).origin+new URL(url).pathname,edge);
+		const range=headers.Range,match=/^bytes=(\d+)-(\d*)$/.exec(range||'');
+		ranges.push(range);
+		const start=match?Number(match[1]):0,end=match?.[2]?Math.min(bytes.length-1,Number(match[2])):bytes.length-1;
+		return new Response(bytes.subarray(start,end+1),{status:match?206:200,headers:{
+			'Content-Type':'video/mp4','Content-Length':String(end-start+1),
+			...(match?{'Content-Range':'bytes '+start+'-'+end+'/'+bytes.length}:{})
+		}});
+	};
+	badges.clipFetch=cdn;
+	badges.showcaseController.resolveMedia=(id,options)=>prepareClip(id,{...options,fetchImpl:async(url,init)=>
+		url.startsWith('https://gql.twitch.tv/')?Response.json([{data:{clip:{slug:id,
+			playbackAccessToken:{signature:'temporary',value:'not-a-real-token'},
+			assets:[{aspectRatio:16/9,videoQualities:[{quality:'180',sourceURL:edge}]}]
+		}}}]):cdn(url,init)});
+	await context.route(edge+'*',route=>route.fulfill({status:403,body:''}));
+	const baseline=notices.length;steps.length=0;
+	for(let n=1;n<=2;n++){
+		await badges.showcaseController.test('friend');
+		await page.waitForFunction(()=>{
+			const v=document.querySelector('#clip video');
+			return v&&v.currentTime>.12&&v.videoWidth>0&&v.currentSrc.startsWith(location.origin+'/api/clip-stream/');
+		});
+		assert(await page.locator('#clip').isVisible());
+		assert.equal(await page.locator('#clip video').evaluate(v=>v.getVideoPlaybackQuality().totalVideoFrames>0),true);
+		assert.deepEqual(notices.slice(baseline),Array(n).fill('showcase-clip-dispatched'));
+		assert.equal(steps.at(-2).status,'fallback');assert.equal(steps.at(-1).transport,'local');
+		assert.equal(steps.at(-2).probeHttp,206);
+		await page.locator('#clip video').evaluate(v=>v.currentTime=v.duration-.15);
+		await page.locator('#clip video').waitFor({state:'detached'});
+		for(let i=0;i<40&&badges.clipCurrent;i++)await page.waitForTimeout(50);
+		assert.equal(badges.clipCurrent,null);
+	}
+	assert.equal(ranges.filter(r=>r==='bytes=0-4095').length,2);
+	assert(!JSON.stringify(steps).includes('temporary'));
+	console.log('OK: direct 403, local playback, decoded frames and one notice per clip twice');
 	assert.deepEqual(errors,[]);
 	console.log(JSON.stringify({ok:true,attempts,stalledRecovered:true,delayedLoadSilent:true,endedReleasesQueue:true,failedLoadNotifiesOnce:true,decoderErrorReleasesQueue:true,noFalseStart:true,stopReleasesDecoder:true,captionCleared:true}));
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{release?.();await browser?.close();badges.close();store.close();});

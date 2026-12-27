@@ -5,13 +5,16 @@ const {revision,editShared}=require('../shared-profile.cjs');
 const {DEFAULT_STYLE,DEFAULT_PERSON,EFFECTS,FONTS,DESIGNS,PALETTES,PALETTE_FIELDS,style,person}=require('./config.cjs');
 const WIDTH=560,HEIGHT=560,CLIP_WIDTH=1280,CLIP_HEIGHT=720;
 const PURIFY=require.resolve('dompurify/dist/purify.js');
-const PLAYER_REASONS=new Set(['startup_timeout','stalled','aborted','network','decode','unsupported','autoplay','player','source_error']);
+const {ClipRelay}=require('../clip-relay.cjs');
+const RELAY_REASONS=new Set(['startup_timeout','network','aborted','decode','unsupported','player']);
+const PLAYER_REASONS=new Set([...RELAY_REASONS,'stalled','dimensions','portrait','codec','autoplay','source_error']);
 const LOAD_BUDGET=42000;
 const same=(a,b)=>typeof a==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 function avatar(url){try{const u=new URL(url);return u.protocol==='https:'&&u.hostname==='static-cdn.jtvnw.net'&&!u.username&&!u.password?u.href:'';}catch{return '';}}
 class Badges {
-  constructor({store,account,profile=async()=>null,port=18771,now=Date.now,onChange=()=>{}}){
+  constructor({store,account,profile=async()=>null,port=18771,now=Date.now,onChange=()=>{},clipFetch=fetch}){
     Object.assign(this,{store,account,profile,port,now,onChange});
+    this.clipFetch=clipFetch;
     this.adminToken=randomBytes(32).toString('hex');
     this.overlayToken=store.meta('badges:overlayToken','');
     if(!/^[a-f0-9]{64}$/.test(this.overlayToken)){this.overlayToken=randomBytes(32).toString('hex');store.setMeta('badges:overlayToken',this.overlayToken);}
@@ -115,6 +118,16 @@ class Badges {
     if(data.clip)this.clipQueue.push({...event,clipOnly:true,id:randomUUID()});
     this.frame();this.frame('clip');
   }
+  get clipCurrent(){return this.activeClip;}
+  // One lifetime for the URL, probe and all reads, including stop, skip and account changes.
+  set clipCurrent(next){
+    if(this.activeClip===next)return;
+    if(this.activeClip)this.showcaseController?.mediaJobs?.delete(this.activeClip.id);
+    this.mediaAbort?.abort();
+    this.mediaAbort=next?new AbortController():null;
+    this.relay=null;this.directUrl=null;
+    this.activeClip=next;
+  }
   cancelShowcase(){this.queue=this.queue.filter(item=>!item.kind);if(this.current?.kind)this.current=null;this.clipQueue=[];this.clipCurrent=null;}
   // Skip only the active clip; badges and later queued clips are left untouched.
   stopClip(){const active=!!this.clipCurrent;this.clipCurrent=null;return active;}
@@ -142,12 +155,25 @@ class Badges {
       if(owner?.obs&&controller&&status==='error'){
         reason=current.mediaError||reason;
         const now=this.now(),deadline=current.deadline||current.loadDeadline;
+        // A separate playback ID makes a late direct callback harmless. Keep the same quality and budget.
+        if(!started&&!current.started&&deadline-now>=3000&&current.delivery?.transport==='direct'&&
+          current.delivery.probe==='ok'&&this.directUrl&&RELAY_REASONS.has(reason)){
+          const value=this.directUrl;
+          controller.trace(current,'fallback',reason);
+          this.clipCurrent={...current,id:randomUUID(),startsAt:now,requested:false,
+            delivery:{...current.delivery,transport:'local'},loadDeadline:Math.min(deadline,now+14000)};
+          this.relay=new ClipRelay(value,this.mediaAbort.signal,this.clipFetch);
+          return;
+        }
+        if(reason==='unsupported'&&current.delivery?.transport==='direct'&&current.delivery.probe!=='ok'){
+          reason=current.delivery.probe;current.http=current.delivery.probeHttp;
+        }
         const next=!started&&deadline-now>=3000&&controller.recovery(current,reason);
         if(next){
           controller.trace(current,next.clip.id===current.clip.id?'retry':'replacement',reason,current.http||0);
           this.clipCurrent={
             ...current,...next,id:randomUUID(),tries:(current.tries||1)+1,startsAt:now,
-            requested:false,quality:0,nextQuality:0,http:0,mediaError:null,
+            requested:false,quality:0,nextQuality:0,http:0,mediaError:null,delivery:undefined,
             loadDeadline:Math.min(deadline,now+20000),endsAt:now+next.clip.duration*1000+3950
           };
           return;
@@ -194,7 +220,7 @@ class Badges {
   async body(req){let size=0;const chunks=[];for await(const part of req){size+=part.length;if(size>524288)throw Error('Запрос слишком большой.');chunks.push(part);}return JSON.parse(Buffer.concat(chunks).toString('utf8'));}
   async handle(req,res){
     res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
-    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://static-cdn.jtvnw.net; connect-src 'self' https://static-cdn.jtvnw.net; media-src https://*.twitchcdn.net https://d1ndex63qxojbr.cloudfront.net https://d2nvs31859zcd8.cloudfront.net https://d1mhjrowxxagfy.cloudfront.net https://clips-media-assets2.twitch.tv; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'");
+    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://static-cdn.jtvnw.net; connect-src 'self' https://static-cdn.jtvnw.net; media-src 'self' https://*.twitchcdn.net https://d1ndex63qxojbr.cloudfront.net https://d2nvs31859zcd8.cloudfront.net https://d1mhjrowxxagfy.cloudfront.net https://clips-media-assets2.twitch.tv; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'");
     if(req.headers.host!==this.origin?.slice(7))return this.json(res,403,{error:'Неверный адрес.'});
     const url=new URL(req.url,this.origin),route=url.pathname;
     if(req.headers.origin&&req.headers.origin!==this.origin)return this.json(res,403,{error:'Чужой источник запроса.'});
@@ -207,16 +233,34 @@ class Badges {
       if(frame.event)frame.event={...frame.event,clip:frame.event.clipOwner===client?frame.event.clip:null,backup:undefined,clipOwner:undefined,notified:undefined};
       return this.json(res,200,frame);
     }
+    if(route==='/api/clip-stream/'+this.overlayToken&&req.method==='GET'){
+      const current=this.clipClient(url.searchParams.get('client'),url.searchParams.get('build'),url.searchParams.get('id'));
+      if(!current?.requested||!this.relay||current.delivery?.transport!=='local')return this.json(res,409,{error:'Показ отменён.'});
+      return this.relay.serve(req,res,current);
+    }
     if(route==='/api/clip-media/'+this.overlayToken&&req.method==='GET'){
       const current=this.clipClient(url.searchParams.get('client'),url.searchParams.get('build'),url.searchParams.get('id'));
       if(!current)return this.json(res,409,{error:'Показ отменён.'});
       try{
         current.requested=true;
-        const media=await this.showcaseController.media(current);
+        if(this.relay){
+          const params=new URLSearchParams({client:current.clipOwner,build:this.build,id:current.id});
+          return this.json(res,200,{url:'/api/clip-stream/'+this.overlayToken+'?'+params,quality:current.quality});
+        }
+        const media=await this.showcaseController.media(current,this.mediaAbort.signal);
         if(this.clipCurrent!==current||!this.allowed(current))return this.json(res,409,{error:'Показ отменён.'});
         current.quality=media.quality||0;current.nextQuality=media.nextQuality||0;
+        if(media.cdn){
+          current.delivery={cdn:media.cdn,transport:'direct',probe:media.probe,probeHttp:media.probeHttp};
+          if(media.probeHttp===429){
+            current.mediaError='cdn_http';current.http=429;
+            return this.json(res,429,{error:'Лимит запросов Twitch.'});
+          }
+          this.directUrl=media.url;
+        }
         return this.json(res,200,media);
       }catch(error){
+        if(this.clipCurrent!==current)return this.json(res,409,{error:'Показ отменён.'});
         current.mediaError=error.reason||'metadata_network';current.http=error.http||0;
         return this.json(res,502,{error:'Видео Twitch недоступно.'});
       }

@@ -23,8 +23,10 @@ function localKey(account,kind,value){
   return createHash('sha256').update(account+'\0'+kind+'\0'+value).digest('hex').slice(0,32);
 }
 // Project only known fields, even when reading a modified journal.
-function clipEvent(at,subject,clipId,{status,reason,quality,elapsedMs,tries,http}){
-  return {at,type:'clip',status,subject,clipId,reason,quality,elapsedMs,tries,http};
+function clipEvent(at,subject,clipId,{status,reason,quality,elapsedMs,tries,http,cdn,transport,probe,probeHttp}){
+  const result={at,type:'clip',status,subject,clipId,reason,quality,elapsedMs,tries,http};
+  if(cdn!==undefined)Object.assign(result,{cdn,transport,probe,probeHttp});
+  return result;
 }
 function reason(detail){
   const text=String(detail||'');

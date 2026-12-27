@@ -1,14 +1,16 @@
 # Shoutout Desk OBS
 
-**0.8.7: If a clip fails to start.** Before playback begins, the player automatically refreshes the video link and tries a lower resolution (720p or 480p when available). Some clips may still be unavailable.
+**0.8.8: Clip playback fallback.** OBS plays clips directly by default. If that fails before playback starts, Desk tries to stream the same video through its local server. Only the current OBS source can receive that stream.
 
-Close OBS completely before installing the plugin update. Clips need a separate **1280 × 720** OBS browser source. In **Badges** (Бейджики), open the command reference or add moderators to the list of allowed usernames.
+Close OBS completely before installing the plugin update. Clips need a separate **1280 × 720** OBS browser source. If you already have one, keep it as is. In **Badges** (Бейджики), open the command reference or add moderators to the list of allowed usernames.
 
-For a random request, the player can try another eligible clip if one is available. It never substitutes another clip for an exact title or rank (`-topN`) and never restarts a clip once playback has begun.
+Before playback, Desk makes a short request for the first few bytes to check whether the video is available. The local server streams the video without saving it to disk or transcoding it. If Desk cannot reach the video over the network either, the fallback cannot help.
 
-Startup errors now include more detail. You can [send a diagnostic report](#diagnostics) manually from **Settings > Diagnostics**.
+Before playback starts, the player can also refresh the video link and try a lower resolution (720p or 480p when available). For a random request, the player can try another eligible clip if one is available. It never substitutes another clip for an exact title or rank (`-topN`) and never restarts a clip once playback has begun.
 
-Clips use a native video player without Twitch controls, with sound, the existing frame and neon name. Chat confirms actual playback once the owning OBS source starts playing, including manual tests. Preview windows do not post notices. Public playback metadata is requested anonymously; no broadcaster OAuth token or cookies are passed to the media service. Unavailable/restricted clips fail without bypassing access controls. This public playback endpoint may change independently of the official Helix API.
+If a clip fails to start, you can [send a diagnostic report](#diagnostics) manually from **Settings > Diagnostics**.
+
+Clips use a native video player without Twitch controls, with sound, the existing frame and neon name. The queue stays intact. As before, chat confirms playback only after the active OBS source starts playing, including during manual tests. Preview windows do not post notices. Public playback metadata is requested anonymously; no broadcaster OAuth token or cookies are passed to the media service. Unavailable/restricted clips fail without bypassing access controls. This public playback endpoint may change independently of the official Helix API.
 
 Popularity means total view count. `!srs nickname` keeps the random top-ten selection from clips created in the last 60 days, falling back to the all-time top ten when empty or out of fresh choices. `!srs @nickname -all` selects randomly from all available clips; `-top3` selects exactly the third most-viewed clip of all time; `-top1-30` selects the most-viewed clip created in the last 30 days. Exact ranks never fall back to another rank or time period. Mentions, bare logins and custom command names work. Large catalogs are paginated by date and cached for two minutes; exceeding the safety budget (100,000 clips, 512 pages or three minutes) reports an error rather than silently using a partial list. Ranks 1–10,000 and periods 1–36,500 days are supported. Streamer.bot users must re-run bridge setup for modifiers and playback notices.
 
@@ -157,9 +159,11 @@ Use **Check for updates**, close OBS and run the new installer. The normal profi
 
 Open **Settings > Diagnostics**, choose **Last hour, 24 hours or 7 days**, then click **Send logs** and confirm. Send the report reference to the maintainer so they can find it.
 
-The report goes to `https://fermionaplay.win` and is visible only to the site owner, for **30 days**. It contains your configured Twitch channel name, app version, connection state, counts and queue outcomes. Clip reports include the reason for failure, the number of attempts and the video resolution when known. Event usernames and clip IDs are anonymized separately for each report. Reports exclude links, chat messages, OAuth tokens, passwords, raw exceptions and the people database. No automatic log uploads occur. Standard server access logs may contain your IP address.
+The report goes to `https://fermionaplay.win` and is visible only to the site owner, for **30 days**. It contains your configured Twitch channel name, app version, connection state, counts and queue outcomes.
 
-Detailed local logs start with this update, are size-limited and rotate over about 7 days; earlier events are included only when present in saved history. Reports are capped at 1,800 events / 512 KiB and indicate incomplete data. Failed sending leaves your data unchanged; retry later. In OBS, diagnostics use a separate helper and can still work when the main worker is unavailable, provided the bundled runtime is intact.
+For clip failures, the report lists the cause, the CDN domain checked and the playback route (direct or via the local server). It also includes the number of attempts, the video resolution when known and the HTTP status code if the server responded. Event usernames and clip IDs are anonymized separately for each report. Reports exclude URLs, keys, chat messages, OAuth tokens, passwords, raw exceptions and the people database. No automatic log uploads occur. Standard server access logs may contain your IP address.
+
+Detailed local logs are size-limited and rotate over about 7 days; earlier events are included only when present in saved history. Reports are capped at 1,800 events / 512 KiB and indicate incomplete data. Failed sending leaves your data unchanged; retry later. In OBS, diagnostics use a separate helper and can still work when the main worker is unavailable, provided the bundled runtime is intact.
 
 <a id="privacy"></a>
 ## Data and privacy
@@ -168,7 +172,7 @@ Detailed local logs start with this update, are size-limited and rotate over abo
 
 Network outages, rate limits and temporary Twitch errors retry automatically without signing you out. A saved account name is not proof of a working connection. If Twitch actually rejects authorization, a non-blocking OBS warning appears even with the dock hidden: **Open settings** reveals the sign-in button; **Later** dismisses it for this session. No browser opens automatically. Your people, history and cooldowns stay intact. Temporary outages and Streamer.bot mode do not trigger this warning.
 
-Everything runs locally. No account on our server is created. Twitch sign-in uses the official Device Code flow with `user:read:chat` and `moderator:manage:shoutouts`; the latter is the API permission name, not a moderator mode. OAuth tokens and bridge credentials are encrypted with Windows protection. JSON exports contain public nicknames and activity timestamps; share them only intentionally. Twitch receives chat subscriptions/shoutout requests; GitHub is contacted when you check updates. Backups remain local.
+Desk runs on your computer. It keeps a history of clips played, not copies of the videos. No account on our server is created. Twitch sign-in uses the official Device Code flow with `user:read:chat` and `moderator:manage:shoutouts`; the latter is the API permission name, not a moderator mode. OAuth tokens and bridge credentials are encrypted with Windows protection. JSON exports contain public nicknames and activity timestamps; share them only intentionally. Twitch receives chat subscriptions/shoutout requests; GitHub is contacted when you check updates. Backups remain local.
 
 EXE/ZIP binaries are attached to **GitHub Releases**, not committed into source history. These builds are not code-signed; Windows may show a reputation warning. Check the repository and SHA256 rather than disabling system protection.
 

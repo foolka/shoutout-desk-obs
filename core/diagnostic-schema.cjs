@@ -7,24 +7,33 @@ const STATUS = ['unknown','queued','sending','sent','failed','uncertain','cancel
 const REASONS = ['none','cooldown','expired','removed','restart','paused','offline','connection',
   'already_sent','rate_limit','timeout','other','FILES_MISSING','PROFILE_ACCESS','PROFILE_LOCKED',
   'PROFILE_DATABASE','PROFILE_INVALID','WORKER_CRASH','LAUNCH_FAILED','PROCESS_EXIT','HISTORY_UNAVAILABLE','LOG_LIMIT'];
-const CLIP_STATUS = ['retry','replacement','playing','ended','failed','chat_failed'];
+const CLIP_CDNS = ['d1ndex63qxojbr.cloudfront.net','d2nvs31859zcd8.cloudfront.net','d1mhjrowxxagfy.cloudfront.net',
+  'clips-media-assets2.twitch.tv','production.assets.clips.twitchcdn.net','twitchcdn.net'];
+const CDN_ERRORS = ['cdn_http','cdn_network','cdn_timeout','cdn_format','cdn_range'];
+const CLIP_STATUS = ['retry','replacement','playing','ended','failed','chat_failed','fallback'];
 const CLIP_REASONS = ['none','metadata_http','metadata_network','metadata_timeout','unavailable',
   'no_landscape','source_error','startup_timeout','stalled','aborted','network','decode',
-  'unsupported','autoplay','player','chat'];
+  'unsupported','autoplay','player','chat','dimensions','portrait','codec',...CDN_ERRORS];
 function exact(value, keys) {
   return value && typeof value==='object' && !Array.isArray(value) &&
     Object.keys(value).length===keys.length && keys.every(key=>Object.hasOwn(value,key));
 }
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
-// Apply the same limits at capture, log replay and upload.
+const deliveryKeys=['cdn','transport','probe','probeHttp'];
+// A mixed journal can contain old clips, but never partial or untrusted delivery details.
 function validClipDetails(e) {
+  if(deliveryKeys.some(key=>Object.hasOwn(e,key))&&!(
+    CLIP_CDNS.includes(e.cdn)&&['direct','local'].includes(e.transport)&&
+    (e.probe==='ok'||CDN_ERRORS.includes(e.probe))&&(e.probeHttp===0||integer(e.probeHttp,100,599))
+  ))return false;
   return CLIP_STATUS.includes(e.status) && CLIP_REASONS.includes(e.reason) &&
     integer(e.quality,0,10000) && integer(e.elapsedMs,0,900000) && integer(e.tries,1,10) &&
     (e.http===0 || integer(e.http,100,599));
 }
 // Only clip events use this shape. Legacy codes remain shared across event types.
 function validClip(e,from,to) {
-  return exact(e,['at','type','status','subject','clipId','reason','quality','elapsedMs','tries','http']) &&
+  const fields=['at','type','status','subject','clipId','reason','quality','elapsedMs','tries','http'];
+  return (exact(e,fields)||exact(e,[...fields,...deliveryKeys])) &&
     integer(e.at,from,to) && typeof e.subject==='string' && /^u_[a-f0-9]{12}$/.test(e.subject) &&
     typeof e.clipId==='string' && /^c_[a-f0-9]{12}$/.test(e.clipId) && validClipDetails(e);
 }
@@ -52,4 +61,4 @@ function validReport(r, now=Date.now()) {
   }
   return true;
 }
-module.exports={HOURS,MAX_BYTES,MAX_EVENTS,AUTH,STATUS,REASONS,validClipDetails,validReport};
+module.exports={HOURS,MAX_BYTES,MAX_EVENTS,AUTH,STATUS,REASONS,CLIP_CDNS,validClipDetails,validReport};

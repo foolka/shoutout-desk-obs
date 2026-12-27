@@ -2,7 +2,7 @@ const {normalizeLogin}=require('./store.cjs');
 const {revision,editShared}=require('./shared-profile.cjs');
 const {chatUser}=require('./engine.cjs');
 const {selection,titleKey,recentClipWindow,ClipCatalog}=require('./clip-selection.cjs');
-const {resolveClip}=require('./clip-media.cjs');
+const {prepareClip}=require('./clip-relay.cjs');
 const {DEFAULT_BLOCKED_WORDS,blockedWords,blockedTitle}=require('./clip-title-filter.cjs');
 const DEFAULTS=Object.freeze({command:'!srs',allowed:[],autoRaid:false,blockedTitleWords:DEFAULT_BLOCKED_WORDS,badgeX:60,badgeY:260,badgeSize:560,clipX:660,clipY:220,clipWidth:1120,clipRadius:24,clipBorderWidth:4,clipBorderColor:'#80d8c0'});
 
@@ -42,6 +42,10 @@ const PLAYBACK_ERRORS={
 	startup_timeout:'источник OBS не подтвердил запуск вовремя',stalled:'воспроизведение остановилось',
 	aborted:'загрузка отменена плеером',network:'ошибка сети при загрузке видео',decode:'ошибка декодирования видео',
 	unsupported:'плеер не смог открыть видео',autoplay:'автозапуск заблокирован',player:'ошибка плеера',
+	dimensions:'не удалось определить размер видео',portrait:'вертикальное видео вместо горизонтального',
+	codec:'плеер не поддерживает кодек',cdn_http:'видеосервер Twitch отклонил запрос',
+	cdn_network:'нет соединения с видеосервером Twitch',cdn_timeout:'видеосервер Twitch не ответил вовремя',
+	cdn_format:'вместо видео получен другой формат',cdn_range:'некорректный фрагмент видео Twitch',
 };
 
 // Replaying an explicit request moves it to the end without evicting a different clip.
@@ -56,7 +60,7 @@ function savedIds(store,key){
 }
 
 class Showcase {
-	constructor({store,badges,account,call,now=Date.now,random=Math.random,resolveMedia=resolveClip,diagnostics}) {
+	constructor({store,badges,account,call,now=Date.now,random=Math.random,resolveMedia=prepareClip,diagnostics}) {
 		Object.assign(this,{store,badges,account,call,now,random,resolveMedia,diagnostics});
 		this.epoch=0;this.pending=0;this.seen=new Map();this.lastCommand=0;this.status='';
 		this.catalog=new ClipCatalog({call,now});this.mediaJobs=new Map();
@@ -107,18 +111,19 @@ class Showcase {
 		return pool[Math.min(pool.length-1,Math.floor(this.random()*pool.length))];
 	}
 	// Resolve at playback time, not when a clip joins the queue; signed URLs are temporary.
-	media(event){
+	media(event,signal){
 		if(!this.clipAllowed(event.clip))return Promise.reject(Error('Название клипа исключено фильтром.'));
 		if(!this.mediaJobs.has(event.id)){
 			this.mediaJobs.clear();
-			this.mediaJobs.set(event.id,this.resolveMedia(event.clip.id,{maxQuality:event.maxQuality||1080}));
+			this.mediaJobs.set(event.id,this.resolveMedia(event.clip.id,{maxQuality:event.maxQuality||1080,signal}));
 		}
 		return this.mediaJobs.get(event.id);
 	}
 	// Never persist media URLs or raw player/network errors.
-	trace(event,status,reason='none',http=0){
+	trace(event,status,reason='none',http=event.http||0){
 		this.diagnostics?.clip(event.account,{
 			login:event.login,clipId:event.clip.id,status,reason,http,
+			...(event.delivery||{}),
 			quality:event.quality||0,elapsedMs:Math.max(0,this.now()-event.startsAt),tries:event.tries||1
 		});
 	}
@@ -167,7 +172,8 @@ class Showcase {
 		if(event.account!==this.account().id)return;
 		this.noticeId=event.id;
 		this.trace(event,'failed',reason,event.http||0);
-		const details=[event.quality&&event.quality+'p',event.http&&'HTTP '+event.http,'попыток: '+(event.tries||1)].filter(Boolean);
+		const details=[event.quality&&event.quality+'p',event.delivery?.cdn,event.delivery?.transport==='local'&&'через Desk',
+			event.http&&'HTTP '+event.http,'попыток: '+(event.tries||1)].filter(Boolean);
 		this.status='Клип @'+event.login+': '+(PLAYBACK_ERRORS[reason]||PLAYBACK_ERRORS.player)+' ('+details.join(', ')+').';
 		await this.playbackNotice(event,'showcase-clip-error');
 	}

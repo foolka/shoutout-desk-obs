@@ -5,11 +5,12 @@ const {Badges}=require('../core/badges/service.cjs');
 const {Showcase}=require('../core/showcase.cjs');
 const {selection}=require('../core/clip-selection.cjs');
 const {resolveClip}=require('../core/clip-media.cjs');
+const {prepareClip}=require('../core/clip-relay.cjs');
 
 // Real HTTP and queue, deterministic Twitch responses.
 async function fixture(t,choice='',options={}){
 	const store=new Store(':memory:');store.rememberAccount('123','owner');
-	const badges=new Badges({store,account:()=>'123',port:0});
+	const badges=new Badges({store,account:()=>'123',port:0,clipFetch:options.cdn});
 	const traces=[],notices=[],requests=[];
 	const controller=new Showcase({store,badges,account:()=>({id:'123',login:'owner'}),random:()=>0,
 		diagnostics:{clip:(account,event)=>traces.push({account,...event})},
@@ -23,7 +24,8 @@ async function fixture(t,choice='',options={}){
 			if(options.noChat)throw Object.assign(Error('disabled'),{http:403});
 			return {status:'ok'};
 		},
-		resolveMedia:(id,settings)=>resolveClip(id,{...settings,fetchImpl:async()=>{
+		resolveMedia:(id,settings)=>(options.cdn?prepareClip:resolveClip)(id,{...settings,fetchImpl:async(url,init)=>{
+			if(!url.startsWith('https://gql.twitch.tv/'))return options.cdn(url,init);
 			requests.push([id,settings.maxQuality]);
 			if(options.http)return new Response(null,{status:options.http});
 			const videoQualities=(options.qualities||[1080,720,480,360]).map(quality=>({
@@ -44,6 +46,87 @@ async function fixture(t,choice='',options={}){
 	})).status;
 	return {controller,badges,poll,media,ack,requests,traces,notices,store};
 }
+
+test('only the current owner can stream the same clip; stale acknowledgments never notify twice',async t=>{
+	const calls=[],body=Buffer.from('0000ftypisom-payload');
+	const f=await fixture(t,'[Chosen]',{cdn:async(url,init)=>{
+		calls.push([url,init]);
+		const start=init.headers.Range==='bytes=12-'?12:0;
+		return new Response(body.subarray(start),{status:206,headers:{
+			'Content-Type':'video/mp4','Content-Range':'bytes '+start+'-19/20','Set-Cookie':'private=1'
+		}});
+	}});
+	const direct=await f.poll(),first=await (await f.media(direct.id)).json();
+	assert.equal(first.probe,'ok');
+	await f.ack(direct.id,'error','unsupported');
+	const local=await f.poll();
+	assert.notEqual(local.id,direct.id);
+	assert.equal(local.clip.id,direct.clip.id);
+	assert.equal(await f.ack(direct.id,'playing'),409);
+	const delivery=await (await f.media(local.id)).json();
+	assert(!JSON.stringify([f.traces,local,delivery]).includes('temporary-'));
+	const link=new URL(delivery.url,f.badges.origin);
+	const wrong=new URL(link);wrong.searchParams.set('client','wrong');
+	assert.equal((await fetch(wrong)).status,409);
+	assert.equal((await fetch(link,{headers:{Range:'bytes=0-1,4-5'}})).status,416);
+	assert.equal(calls.length,1);
+	link.searchParams.set('url','https://example.com/other');
+	const response=await fetch(link,{headers:{Range:'bytes=12-',Authorization:'Bearer local',Cookie:'foo=1'}});
+	assert.equal(response.status,206);assert.equal(response.headers.get('content-range'),'bytes 12-19/20');
+	assert(!response.headers.has('set-cookie'));assert.equal(await response.text(),'-payload');
+	assert.equal(calls[1][0],first.url);assert.equal(calls[1][1].redirect,'error');
+	assert.deepEqual(calls[1][1].headers,{'Accept-Encoding':'identity',Range:'bytes=12-'});
+	assert.deepEqual(f.notices,[]);
+	await f.ack(local.id,'playing');await f.ack(local.id,'playing');await f.ack(local.id,'ended');
+	assert.equal((await fetch(link)).status,409);
+	assert.deepEqual(f.notices,['showcase-clip-dispatched']);
+	assert.deepEqual(f.traces.map(e=>[e.status,e.transport,e.http]),[['fallback','direct',0],['playing','local',206],['ended','local',206]]);
+	assert.deepEqual(f.controller.recentClips('friend'),['First']);
+});
+
+test('rate limit stops all retries, other edge errors preserve a working direct route',async t=>{
+	for(const status of [429,403]){
+		const f=await fixture(t,'',{cdn:async()=>new Response(null,{status})});
+		const e=await f.poll(),res=await f.media(e.id);
+		assert.equal(res.status,status===429?429:200);
+		if(status===429){
+			await f.ack(e.id,'error','source_error');assert.equal(await f.poll(),null);
+			assert.equal(f.traces[0].reason,'cdn_http');assert.equal(f.traces[0].http,429);
+		}else{
+			await f.ack(e.id,'playing');await f.ack(e.id,'ended');
+			assert.equal(f.traces[0].probeHttp,403);assert.equal(f.traces[0].status,'playing');
+		}
+	}
+});
+
+test('failed local request lowers quality without a relay loop, stopping aborts active reads',async t=>{
+	let started;
+	const f=await fixture(t,'-top1',{cdn:async(url,{headers,signal})=>{
+		if(headers.Range==='bytes=0-4095')return new Response(Buffer.from('0000ftypisom'),{headers:{'Content-Type':'video/mp4'}});
+		if(url.includes('1080'))return new Response('denied',{status:403});
+		return new Promise((resolve,reject)=>{
+			signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+			started(signal);
+		});
+	}});
+	for(const quality of [1080,720]){
+		const e=await f.poll();await f.media(e.id);await f.ack(e.id,'error','network');
+		const fallback=await f.poll(),local=await (await f.media(fallback.id)).json();
+		assert.equal(local.quality,quality);
+		const pending=new Promise(resolve=>started=resolve);
+		const response=fetch(f.badges.origin+local.url);
+		if(quality===1080){
+			assert.equal((await response).status,502);
+			await f.ack(fallback.id,'error','unsupported');
+			assert.equal(f.traces.at(-1).reason,'cdn_http');assert.equal(f.traces.at(-1).http,403);
+		}else{
+			const signal=await pending;
+			f.badges.stopClip();assert.equal(signal.aborted,true);
+			assert.equal((await response).status,502);
+		}
+	}
+	assert.deepEqual(f.notices,[]);assert.equal(await f.poll(),null);
+});
 
 test('fresh links, lower qualities and one replacement; stale callbacks cannot acknowledge or cancel the next attempt',async t=>{
 	const f=await fixture(t);let prior;
